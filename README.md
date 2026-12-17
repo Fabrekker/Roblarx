@@ -6,7 +6,7 @@ what friends are playing and for how long (with a Join button), and themes for t
 ## Install (Windows, once)
 1. Download **[Roblarx.zip](../../raw/main/Roblarx.zip)**, right-click it and pick **Extract All**.
 2. Open the folder and double-click **Install Roblarx**. (Windows may say it doesn't know the file: More info > Run anyway.)
-3. Follow the 4 short steps it shows to add it to your browser (Brave, Chrome, Edge or Opera).
+3. Follow the 4 short steps it shows to add it to your browser. Works on Brave, Chrome, Edge, Opera, Opera GX and Vivaldi (not Firefox).
 
 After that Roblarx **updates itself**: it checks every 2 minutes and swaps in new versions. You'll see "Roblarx updated" at the top
 of Roblox; your order, colors and settings stay. Rather not? Run **Auto-updates on or off** in the Roblarx folder in your user folder.
