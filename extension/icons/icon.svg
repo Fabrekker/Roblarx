@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- Roblarx icon (our own drawing): a bubbly die-cut sticker R - white sticker border, black outline, blue fill, shine -->
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="#3a3d44"/>
+  <g transform="translate(1 -1) rotate(-6 64 64)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M42 98 V34 H64 a17 17 0 0 1 0 34 H42 M60 68 L88 98" stroke="#ffffff" stroke-width="34"/>
+    <path d="M42 98 V34 H64 a17 17 0 0 1 0 34 H42 M60 68 L88 98" stroke="#0b0d12" stroke-width="26"/>
+    <path d="M42 98 V34 H64 a17 17 0 0 1 0 34 H42 M60 68 L88 98" stroke="#2f6bff" stroke-width="16"/>
+    <path d="M42 84 V40 H62" stroke="#ffffff" stroke-width="4" opacity=".55"/>
+  </g>
+</svg>

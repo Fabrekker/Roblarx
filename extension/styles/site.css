@@ -1,0 +1,56 @@
+/* Roblarx: the theme on roblox.com itself. Roblox paints everything through named color slots; these fill them with the
+   theme's colors. Colors only - no sizes, places or fonts - so nothing can move or overlap. Warning, success and error
+   colors stay Roblox's own. Set on the page and on any part that carries its own copy of the slots. */
+html.roblarx-site body:is(.light-theme, .dark-theme),
+html.roblarx-site body.dark-theme :is(.dark-theme, .color-mode-dark, .color-mode-system),
+html.roblarx-site body.light-theme :is(.light-theme, .color-mode-light, .color-mode-system) {
+    /* surfaces, back to front */
+    --color-surface-0: var(--rx-bg) !important;
+    --color-surface-100: color-mix(in srgb, var(--rx-bg) 50%, var(--rx-surface)) !important;
+    --color-surface-200: var(--rx-surface) !important;
+    --color-surface-300: var(--rx-raised) !important;
+    --color-common-navigation-bar: var(--rx-bg) !important;
+    --color-over-media-0: color-mix(in srgb, var(--rx-bg) 92%, transparent) !important;
+    --color-over-media-100: color-mix(in srgb, var(--rx-bg) 92%, transparent) !important;
+    --color-over-media-200: color-mix(in srgb, var(--rx-surface) 92%, transparent) !important;
+    --color-over-media-300: color-mix(in srgb, var(--rx-raised) 92%, transparent) !important;
+    --color-inline-challenge-content-background: var(--rx-surface) !important;
+    /* soft fills and lines */
+    --color-shift-100: color-mix(in srgb, var(--rx-text) 4%, transparent) !important;
+    --color-shift-200: color-mix(in srgb, var(--rx-text) 8%, transparent) !important;
+    --color-shift-300: color-mix(in srgb, var(--rx-text) 12%, transparent) !important;
+    --color-shift-400: color-mix(in srgb, var(--rx-text) 16%, transparent) !important;
+    --color-state-hover: color-mix(in srgb, var(--rx-text) 8%, transparent) !important;
+    --color-state-press: color-mix(in srgb, var(--rx-text) 12%, transparent) !important;
+    --color-common-shimmer: color-mix(in srgb, var(--rx-text) 12%, transparent) !important;
+    --color-stroke-muted: color-mix(in srgb, var(--rx-text) 8%, transparent) !important;
+    --color-stroke-default: color-mix(in srgb, var(--rx-text) 14%, transparent) !important;
+    --color-stroke-emphasis: color-mix(in srgb, var(--rx-text) 20%, transparent) !important;
+    /* text */
+    --color-content-emphasis: var(--rx-text) !important;
+    --color-content-default: color-mix(in srgb, var(--rx-text) 86%, var(--rx-bg)) !important;
+    --color-content-muted: var(--rx-muted) !important;
+    --color-content-link: var(--rx-link, var(--rx-accent)) !important;
+    --color-system-neutral: var(--rx-muted) !important;
+    --color-system-contrast: var(--rx-text) !important;
+    /* buttons */
+    --color-action-emphasis-background: var(--rx-accent) !important;
+    --color-action-emphasis-foreground: var(--rx-on-accent) !important;
+    --color-action-soft-emphasis-background: color-mix(in srgb, var(--rx-accent) 32%, transparent) !important;
+    --color-action-soft-emphasis-foreground: var(--rx-text) !important;
+    --color-action-sub-emphasis-background: var(--rx-text) !important;
+    --color-action-sub-emphasis-foreground: var(--rx-bg) !important;
+    --color-action-standard-background: color-mix(in srgb, var(--rx-text) 12%, transparent) !important;
+    --color-action-standard-foreground: var(--rx-text) !important;
+    --color-action-subtle-border: var(--rx-muted) !important;
+    --color-action-subtle-foreground: var(--rx-text) !important;
+    --color-action-utility-foreground: var(--rx-text) !important;
+    --color-action-link-foreground: var(--rx-text) !important;
+    --color-system-emphasis: var(--rx-accent) !important;
+}
+/* The few parts Roblox paints without its slots */
+html.roblarx-site body .filter-select.btn-primary-md { background-color: var(--rx-text) !important; border-color: var(--rx-text) !important; color: var(--rx-bg) !important; }
+html.roblarx-site body .filter-select.btn-primary-md span { color: var(--rx-bg) !important; }
+html.roblarx-site body .scroller.prev, html.roblarx-site body .scroller.next { background-color: var(--rx-bg) !important; }
+html.roblarx-site body .cart-number { color: var(--rx-on-accent) !important; }
+html.roblarx-site body .icon-filled-verified-backplate { --color-system-emphasis: #335fff !important; color: #335fff !important; } /* the verified check stays Roblox blue */

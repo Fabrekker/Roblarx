@@ -1,0 +1,55 @@
+/* Roblarx themes: every color Roblarx draws comes from these variables, on roblox.com and in the popup.
+   A theme = a class roblarx-theme-<name> on our own boxes (never on Roblox's page itself). */
+.roblarx-themed {
+    --rx-bg: #f7f7f8;
+    --rx-surface: #ffffff;
+    --rx-raised: #eceef1;
+    --rx-border: #d5d9e0;
+    --rx-text: #202227;
+    --rx-muted: #5d626b;
+    --rx-accent: #335fff;
+    --rx-on-accent: #ffffff;
+    /* the popup's background and its input boxes */
+    --rx-page: var(--rx-surface);
+    --rx-field: var(--rx-bg);
+    color: var(--rx-text);
+}
+/* Auto, dark side (Roblox dark theme / dark system): the same greys as the page around it */
+.roblarx-theme-auto[data-rx-mode="dark"] {
+    --rx-bg: #121215; --rx-surface: #272930; --rx-raised: #33363f; --rx-border: #3c3f48;
+    --rx-text: #f7f7f8; --rx-muted: #a9acb4; --rx-accent: #335fff; --rx-on-accent: #ffffff;
+    --rx-page: #1b1d1f; --rx-field: #121215;
+}
+.roblarx-theme-midnight {
+    --rx-bg: #0f1117; --rx-surface: #171a22; --rx-raised: #20242f; --rx-border: #2a2f3c;
+    --rx-text: #e9ebf1; --rx-muted: #8b92a4; --rx-accent: #8b7dff; --rx-on-accent: #ffffff;
+}
+.roblarx-theme-ocean {
+    --rx-bg: #0a1820; --rx-surface: #0f222c; --rx-raised: #153040; --rx-border: #1e3e50;
+    --rx-text: #e2f3f9; --rx-muted: #84a9b9; --rx-accent: #26c3d9; --rx-on-accent: #04252b;
+}
+.roblarx-theme-forest {
+    --rx-bg: #0e1812; --rx-surface: #142219; --rx-raised: #1b2e22; --rx-border: #263d2e;
+    --rx-text: #e5f2e9; --rx-muted: #8eab97; --rx-accent: #49c977; --rx-on-accent: #062312;
+}
+.roblarx-theme-sunset {
+    --rx-bg: #1a110e; --rx-surface: #241814; --rx-raised: #30201a; --rx-border: #432c22;
+    --rx-text: #faeae3; --rx-muted: #bb978a; --rx-accent: #ff8048; --rx-on-accent: #2a1006;
+}
+.roblarx-theme-rose {
+    --rx-bg: #1b1015; --rx-surface: #26151d; --rx-raised: #331c27; --rx-border: #472736;
+    --rx-text: #fbe7ef; --rx-muted: #bb90a2; --rx-accent: #ff6aa0; --rx-on-accent: #2b0714;
+}
+.roblarx-theme-mono {
+    --rx-bg: #111111; --rx-surface: #1a1a1a; --rx-raised: #242424; --rx-border: #333333;
+    --rx-text: #eeeeee; --rx-muted: #9b9b9b; --rx-accent: #e6e6e6; --rx-on-accent: #111111;
+}
+.roblarx-theme-daylight {
+    --rx-bg: #f6f7fb; --rx-surface: #ffffff; --rx-raised: #eef0f6; --rx-border: #e2e5ee;
+    --rx-text: #1b1e26; --rx-muted: #6b7180; --rx-accent: #6d5dfc; --rx-on-accent: #ffffff;
+}
+/* Your own colors: --rxc-* are set on the page by page/site-theme.js (and by the popup) */
+.roblarx-theme-custom {
+    --rx-bg: var(--rxc-bg); --rx-surface: var(--rxc-surface); --rx-raised: var(--rxc-raised); --rx-border: var(--rxc-border);
+    --rx-text: var(--rxc-text); --rx-muted: var(--rxc-muted); --rx-accent: var(--rxc-accent); --rx-on-accent: var(--rxc-on-accent); --rx-link: var(--rxc-link);
+}

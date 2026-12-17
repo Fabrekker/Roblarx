@@ -1,0 +1,149 @@
+/* Roblarx on roblox.com - our own look; colors come from styles/themes.css. */
+.roblarx-hide { display: none !important; }
+
+/* Our parts sit inside Roblox's page: they borrow its font, heading and picture size (set on the row by
+   features/friend-pins.js as --rxh-*), and these resets keep Roblox's own styles from bending them. */
+.roblarx-row, .roblarx-panel, .roblarx-gamecard, .roblarx-toast { line-height: 1.35; text-align: left; }
+.roblarx-row *, .roblarx-panel *, .roblarx-gamecard *, .roblarx-toast * { box-sizing: border-box; letter-spacing: normal; text-transform: none; }
+.roblarx-row a, .roblarx-row a:hover, .roblarx-row a:focus { color: inherit; text-decoration: none; }
+.roblarx-row img, .roblarx-gamecard img { max-width: none; }
+.roblarx-row button, .roblarx-row input, .roblarx-panel button, .roblarx-panel input, .roblarx-gamecard button, .roblarx-toast button { font-family: inherit; margin: 0; box-shadow: none; text-shadow: none; }
+.roblarx-row [hidden], .roblarx-gamecard[hidden] { display: none !important; }
+
+/* ---------- Home page: Connections row ---------- */
+/* Text uses the page's own color, so it reads right on Roblox's light and dark pages whatever the theme. */
+.roblarx-row { --rx-pin-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 1h6l-.7 4.600L13 8.400v1.100H8.700V15H7.300V9.500H3V8.400l2.700-2.800z'/%3E%3C/svg%3E"); --pic: var(--rxh-pic, 90px); --soft: color-mix(in srgb, var(--rxh-color, currentColor) 64%, transparent); --line: color-mix(in srgb, var(--rxh-color, currentColor) 20%, transparent); margin: 0 0 24px; color: var(--rxh-color, var(--rx-text)); }
+.roblarx-head { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
+.roblarx-row .roblarx-title { font-size: var(--rxh-size, 20px); font-weight: var(--rxh-weight, 700); display: inline-flex; align-items: center; gap: 9px; white-space: nowrap; }
+.roblarx-arrow { width: .42em; height: .42em; border: solid var(--soft); border-width: 2px 2px 0 0; transform: rotate(45deg); transition: translate .15s; }
+.roblarx-title:hover .roblarx-arrow { translate: 3px 0; }
+.roblarx-row .roblarx-find {
+    margin-left: auto; width: min(240px, 45%); height: 36px; padding: 0 12px 0 36px; border-radius: 8px; border: 1px solid var(--line);
+    color: inherit; font-size: 15px; outline: none; background: transparent no-repeat 12px 50% / 15px
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238f939c' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='M11 11l4 4'/%3E%3C/svg%3E");
+}
+.roblarx-row .roblarx-find::placeholder { color: var(--soft); opacity: 1; }
+.roblarx-row .roblarx-find:focus { border-color: var(--rx-accent); box-shadow: 0 0 0 1px var(--rx-accent); }
+
+.roblarx-track { display: flex; gap: 10px; overflow-x: auto; min-height: calc(var(--pic) + 74px); padding: 8px 2px 8px; margin: 0 -2px; scrollbar-width: thin; scrollbar-color: transparent transparent; transition: scrollbar-color .2s; }
+.roblarx-track:hover { scrollbar-color: var(--line) transparent; }
+.roblarx-divider { flex: none; width: 1px; margin: 8px 4px 48px; background: var(--line); }
+.roblarx-none { margin: 22px 4px; font-size: 15px; color: var(--soft); }
+
+.roblarx-tile { contain: layout style; position: relative; flex: none; width: calc(var(--pic) + 20px); text-align: center; cursor: pointer; }
+.roblarx-tile.is-dragging { opacity: .35; }
+.roblarx-tile.roblarx-drop-before::before, .roblarx-tile.roblarx-drop-after::after { content: ""; position: absolute; top: 4px; height: var(--pic); width: 3px; border-radius: 2px; background: var(--rx-accent); }
+.roblarx-tile.roblarx-drop-before::before { left: -7px; }
+.roblarx-tile.roblarx-drop-after::after { right: -7px; }
+.roblarx-tile a { display: block; outline: none; }
+.roblarx-avatar {
+    position: relative; width: var(--pic); height: var(--pic); margin: 0 auto 13px; border-radius: 50%;
+    background: color-mix(in srgb, var(--rxh-color, currentColor) 9%, transparent); display: flex; align-items: center; justify-content: center; font-weight: 700; transition: box-shadow .12s;
+}
+/* The status circle: your own colors (popup > Look), the same in every theme */
+.roblarx-tile { --st: var(--st-offline); }
+.roblarx-tile.is-game { --st: var(--st-game); }
+.roblarx-tile.is-online { --st: var(--st-online); }
+.roblarx-tile.is-studio { --st: var(--st-studio); }
+/* its own thin line around the picture, never behind it: a color behind would shine through the picture's soft edge */
+.roblarx-avatar::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid var(--st); pointer-events: none; }
+/* hover line: lies under the status circle and only its outer 2px show, so it's one solid edge (1px circles look patchy) */
+.roblarx-tile:hover .roblarx-avatar::before, .roblarx-tile.is-open .roblarx-avatar::before, .roblarx-tile a:focus-visible .roblarx-avatar::before { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 3px solid var(--rxh-color, currentColor); pointer-events: none; }
+.roblarx-initials { width: 100%; height: 100%; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 22px; }
+.roblarx-avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.is-offline .roblarx-avatar > :first-child { opacity: .6; }
+.roblarx-dot { z-index: 1; position: absolute; right: 2px; bottom: 2px; width: 20px; height: 20px; border-radius: 50%; border: 4px solid var(--rxh-page, #1b1d1f); background: var(--st); }
+.is-offline .roblarx-dot { display: none; }
+.roblarx-name { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.roblarx-pin {
+    display: inline-block; width: 12px; height: 12px; margin-right: 4px; vertical-align: -1px; background: var(--soft);
+    -webkit-mask: var(--rx-pin-shape) center / contain no-repeat; mask: var(--rx-pin-shape) center / contain no-repeat;
+}
+.roblarx-status { font-size: 13px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.roblarx-pinbtn {
+    z-index: 1; position: absolute; top: 0; right: 0; opacity: 0; pointer-events: none; font-size: 12px; font-weight: 700; line-height: 1; padding: 5px 9px;
+    border-radius: 8px; border: none; cursor: pointer; background: var(--rx-accent); color: var(--rx-on-accent); transition: opacity .12s;
+}
+.roblarx-pinbtn.is-icon {
+    top: -4px; right: 2px; width: 32px; height: 32px; padding: 0; border-radius: 50%; display: grid; place-items: center;
+    background: var(--rx-surface); color: var(--rx-text); border: 3px solid var(--rxh-page, transparent);
+}
+.roblarx-pinbtn.is-icon::before { content: ""; width: 14px; height: 14px; background: currentColor; -webkit-mask: var(--rx-pin-shape) center / contain no-repeat; mask: var(--rx-pin-shape) center / contain no-repeat; }
+.roblarx-pinbtn.is-icon:hover, .roblarx-pinbtn.is-icon.is-on { background: var(--rx-accent); color: var(--rx-on-accent); }
+.roblarx-tile:hover .roblarx-pinbtn, .roblarx-pinbtn:focus-visible { opacity: 1; pointer-events: auto; }
+
+/* ---------- Game card (hover a friend) ---------- */
+.roblarx-gamecard { display: flex; flex-direction: column; position: fixed; z-index: 99990; width: 320px; border-radius: 12px; background: var(--rx-surface); color: var(--rx-text); box-shadow: 0 14px 34px rgba(0, 0, 0, .5), 0 0 0 1px color-mix(in srgb, var(--rx-border) 55%, transparent); font-size: 14px; }
+.roblarx-gc-img { flex: none; height: 124px; border-radius: 12px 12px 0 0; overflow: hidden; background: var(--rx-raised); }
+.roblarx-gc-img img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.roblarx-gc-body { padding: 13px 14px 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--rx-border) transparent; }
+.roblarx-gc-title { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+.roblarx-gc-by { color: var(--rx-muted); margin-top: 1px; }
+.roblarx-gc-about { margin: 9px 0 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.roblarx-gc-counts { display: flex; gap: 18px; margin-top: 11px; font-weight: 500; }
+.roblarx-gc-counts span { display: inline-flex; align-items: center; gap: 6px; }
+.roblarx-gc-counts svg { width: 15px; height: 15px; fill: var(--rx-muted); }
+.roblarx-gc-facts { display: grid; grid-template-columns: auto 1fr; gap: 5px 16px; margin: 12px 0 0; }
+.roblarx-gc-facts dt { color: var(--rx-muted); font-weight: 400; }
+.roblarx-gc-facts dd { margin: 0; text-align: right; font-weight: 500; }
+.is-tight .roblarx-gc-img { height: 72px; }
+.is-tight .roblarx-gc-body { padding-top: 10px; }
+.is-tight .roblarx-gc-about { -webkit-line-clamp: 1; margin-top: 5px; }
+.is-tight .roblarx-gc-counts { margin-top: 7px; }
+.is-tight .roblarx-gc-facts { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-top: 7px; font-size: 13px; }
+.is-tight .roblarx-gc-facts dt { display: none; }
+.is-tight .roblarx-gc-facts dt:last-of-type { display: block; }
+.is-tight .roblarx-gc-facts dd { text-align: left; }
+.is-tight .roblarx-gc-facts dd:not(:last-child)::after { content: "·"; margin-left: 4px; color: var(--rx-muted); }
+.is-tight .roblarx-gc-here { margin-top: 9px; padding-top: 9px; }
+.is-tight .roblarx-gc-actions { padding: 10px 14px 12px; }
+.roblarx-gc-here { margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--rx-border); }
+.roblarx-gc-also { margin-top: 8px; }
+.roblarx-gc-faces { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+.roblarx-gamecard .roblarx-gc-face { position: relative; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--rx-raised); color: var(--rx-text); text-decoration: none; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.roblarx-gc-face img { width: 100%; height: 100%; border-radius: 50%; display: block; }
+.roblarx-gamecard .roblarx-gc-face:hover, .roblarx-gamecard .roblarx-gc-face:focus-visible { outline: 2px solid var(--rx-text); z-index: 1; }
+.roblarx-gc-face::after {
+    content: attr(data-who); position: absolute; bottom: calc(100% + 8px); left: -8px; padding: 6px 10px; border-radius: 8px; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis;
+    background: var(--rx-text); color: var(--rx-surface); font-size: 13px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .1s;
+}
+.roblarx-gc-face:nth-child(n+5)::after { left: auto; right: -8px; }
+.roblarx-gc-face:hover::after, .roblarx-gc-face:focus-visible::after { opacity: 1; }
+.roblarx-gc-actions { flex: none; display: flex; gap: 8px; padding: 14px; }
+.roblarx-gc-body:last-child { padding-bottom: 14px; }
+.roblarx-gc-why { flex: none; padding: 0 14px 12px; font-size: 13px; color: var(--rx-muted); }
+.roblarx-gamecard .roblarx-gc-join, .roblarx-gamecard .roblarx-gc-join:hover { flex: 1; min-width: 0; padding: 9px 12px; border-radius: 8px; background: var(--rx-accent); color: var(--rx-on-accent); font-size: 15px; font-weight: 700; text-align: center; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.roblarx-gamecard .roblarx-gc-join:hover { background: color-mix(in srgb, var(--rx-accent) 88%, #fff); }
+.roblarx-gamecard a:focus-visible, .roblarx-gamecard button:focus-visible { outline: 2px solid var(--rx-text); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .roblarx-row *, .roblarx-gamecard * { transition: none !important; } }
+
+/* ---------- Connections page ---------- */
+.roblarx-panel {
+    margin: 0 0 16px; padding: 14px 16px; border-radius: 14px;
+    background: var(--rx-surface); border: 1px solid var(--rx-border);
+}
+.roblarx-panel .roblarx-title { font-size: 16px; font-weight: 700; color: var(--rx-text); display: block; margin-bottom: 10px; }
+.roblarx-search {
+    width: 100%; box-sizing: border-box; padding: 9px 12px; border-radius: 10px;
+    border: 1px solid var(--rx-border); background: var(--rx-bg); color: var(--rx-text); font: inherit; outline: none;
+}
+.roblarx-search:focus { border-color: var(--rx-accent); }
+.roblarx-results { margin-top: 6px; }
+.roblarx-result { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--rx-border); color: var(--rx-text); }
+.roblarx-result:last-child { border-bottom: none; }
+.roblarx-result small { color: var(--rx-muted); }
+.roblarx-btn {
+    font: 600 12px/1 inherit; padding: 6px 12px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--rx-accent); background: transparent; color: var(--rx-accent);
+}
+.roblarx-btn.is-on { background: var(--rx-accent); color: var(--rx-on-accent); }
+.roblarx-card { position: relative; }
+.roblarx-cardpin { position: absolute; top: 8px; right: 8px; z-index: 2; }
+
+/* "Roblarx updated" note (shown when the extension updated while this tab was open) */
+.roblarx-toast {
+    position: fixed; top: 52px; left: 50%; transform: translateX(-50%); z-index: 99999; padding: 10px 12px 10px 18px; border-radius: 12px; /* top middle, right under Roblox's bar */
+    display: flex; align-items: center; box-shadow: 0 8px 26px rgba(0, 0, 0, .45); white-space: nowrap;
+    background: var(--rx-surface); color: var(--rx-text); border: 1px solid var(--rx-border); font: 600 13px/1.4 system-ui, sans-serif;
+}
+.roblarx-toast button { margin-left: 10px; }
