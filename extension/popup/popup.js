@@ -125,11 +125,10 @@
             grid.append(b);
         }
         if (g.theme === "custom") mine.append(...customPart());
-        const site = toggle("general", "site", "Color the Roblox website too");
         return [
             card(...circlesPart()),
             card(el("h2", { class: "lab" }, "Theme", el("small", { text: "Auto = Roblox as it is" })), grid, mine,
-            el("div", { class: "set" }, el("label", { class: "name", for: site.id }, words("Color the Roblox website too", "Off = only what Roblarx adds")), site)),
+            el("p", { class: "say small", text: "Coloring the whole Roblox site: Website tab." })),
         ];
     }
 

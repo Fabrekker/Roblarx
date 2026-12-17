@@ -28,8 +28,8 @@ small { display: block; font-size: 12px; font-weight: 400; color: var(--rx-muted
 
 /* Tabs */
 .tabs { display: flex; gap: 3px; margin: 0 12px; padding: 4px; border-radius: 12px; background: var(--rx-field); border: 1px solid color-mix(in srgb, var(--rx-border) 75%, transparent); }
-.tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0; padding: 4px 0 5px; font-size: 12px; font-weight: 600; color: var(--rx-muted); border-radius: 9px; border: 1px solid transparent; }
-.tab svg { width: 27px; height: 27px; display: block; transition: transform .15s; }
+.tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0; padding: 4px 0 5px; font-size: 11.5px; font-weight: 600; color: var(--rx-muted); border-radius: 9px; border: 1px solid transparent; }
+.tab svg { width: 25px; height: 27px; display: block; transition: transform .15s; }
 .tab:hover { color: var(--rx-text); }
 .tab:hover svg { transform: rotate(-6deg) scale(1.08); }
 .tab.on { color: var(--rx-text); background: color-mix(in srgb, var(--rx-text) 9%, var(--rx-page)); border-color: var(--rx-border); }
@@ -101,6 +101,7 @@ select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--rx-border
 .circle .ring:focus-within { outline: 2px solid var(--rx-text); outline-offset: 6px; }
 
 /* Data */
+.say.small { padding: 0 13px 10px; font-size: 12px; }
 .say { margin: 0; padding: 11px 13px 11px; color: var(--rx-muted); font-size: 13px; }
 .two { display: flex; gap: 8px; padding: 0 13px 13px; }
 .btn { flex: 1; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--rx-border); text-align: center; font-weight: 600; }

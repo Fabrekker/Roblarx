@@ -34,6 +34,7 @@
         tabs: [
             { id: "home", label: "Home", art: "home" },
             { id: "connections", label: "Connections", art: "people" },
+            { id: "website", label: "Website", art: "web" },
             { id: "look", label: "Look", art: "look" },
             { id: "data", label: "Data", art: "data" },
         ],
@@ -52,6 +53,12 @@
             { id: "search", tab: "home", label: "Connection search", hint: "Find anyone right from Home", group: "friendPins", toggle: "homeSearch", default: true, needs: "row" },
             { id: "card", tab: "home", label: "Game card", hint: "See a friend's game and join", group: "friendPins", toggle: "gameCard", default: true, needs: "row",
                 settings: [{ key: "background", type: "toggle", label: "Keep track in the background", hint: "Right play times without a Roblox tab, while your browser is open", default: true }] },
+            {
+                id: "cards", tab: "website", label: "Live status on Connections", hint: "Who's on and what they play, updated live",
+                group: "friendPins", toggle: "liveCards", default: true,
+                settings: [{ key: "cardRings", type: "toggle", label: "Status circles around pictures", hint: "In your own colors (pick them in Look)", default: true }],
+            },
+            { id: "site", tab: "website", label: "Theme the whole website", hint: "Your theme colors Roblox too (pick one in Look)", group: "general", toggle: "site", default: true },
             { id: "pins", tab: "connections", label: "Pin buttons", hint: "A pin on each card (Roblox has its own search there)", group: "friendPins", toggle: "pinButtons", default: true },
         ],
     };

@@ -3,13 +3,14 @@
 A browser extension that makes the Roblox website better: see what your friends are playing, join them in one click, and give
 the whole site your own colors.
 
-**Version 0.7.4** · Works on Brave, Chrome, Edge, Opera, Opera GX and Vivaldi (not Firefox)
+**Version 0.8.0** · Works on Brave, Chrome, Edge, Opera, Opera GX and Vivaldi (not Firefox)
 
 ## What it does
 - **Your connections, your order.** Drag friends anywhere on your home page, or pin them (also from your Connections page). Online status updates live.
 - **Search.** Find any friend right on the home page, even with hundreds of them.
 - **Game card.** Hover a friend to see their game, about how long they've been playing, and which friends are in there too. One
   click joins their server.
+- **Live Connections page.** Everyone's status updates by itself there too, with a circle in your colors.
 - **Status circles.** Pick your own colors for in game, online, in Studio and offline.
 - **Themes.** 8 looks, or make your own. They color the whole Roblox site.
 - Every tool has its own on/off switch.

@@ -118,6 +118,17 @@
 @media (prefers-reduced-motion: reduce) { .roblarx-row *, .roblarx-gamecard * { transition: none !important; } }
 
 /* ---------- Connections page ---------- */
+/* ---------- Connections page: live status ---------- */
+/* A ring inside the picture's edge (Roblox clips anything outside it), in your status colors; the status line gets its color */
+.roblarx-cardpic { position: relative; }
+.roblarx-cardring { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; box-shadow: inset 0 0 0 3px var(--st), inset 0 0 0 5px color-mix(in srgb, #000 35%, transparent); --st: var(--st-offline, #6b6f78); }
+.roblarx-cardring.is-game { --st: var(--st-game, #02b757); }
+.roblarx-cardring.is-online { --st: var(--st-online, #00a2ff); }
+.roblarx-cardring.is-studio { --st: var(--st-studio, #f68802); }
+.roblarx-cardstatus[data-kind="game"] { color: var(--st-game, #02b757) !important; }
+.roblarx-cardstatus[data-kind="online"] { color: var(--st-online, #00a2ff) !important; }
+.roblarx-cardstatus[data-kind="studio"] { color: var(--st-studio, #f68802) !important; }
+
 /* ---------- Connections page: a pin on each card ---------- */
 /* Same round pin as on Home: quiet until you hover the card, filled blue when they're pinned. */
 .roblarx-card { position: relative; }

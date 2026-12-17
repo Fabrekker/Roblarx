@@ -67,7 +67,7 @@
             if (!(await R.store.get(friendsKey()))) await loading; // first visit: nothing to show until it's here
             if (st.stopped) return;
             if (isHome()) await syncHome();
-            if (isConnections() && cfg().pinButtons !== false) mountConnectionsPage();
+            if (isConnections()) mountConnectionsPage();
             startUpdates();
             await loading;
             refreshPresence(null).catch(e => R.log("presence failed", e));
@@ -354,14 +354,37 @@
                 }
                 return card === a ? null : card;
             }
+            // Live status on each card: our ring around the picture + Roblox's own status line kept current
+            const STATUS = /^(offline|online|website|in studio|in game|playing|creating)$/i;
+            function liveStatus(card, id) {
+                const on = cfg().liveCards !== false, p = st.presence[id], kind = L.presenceKind(p);
+                const pic = card.querySelector("img") && card.querySelector("img").closest("[class*=image], [class*=avatar], span, div");
+                if (pic && pic !== card) {
+                    let ring = pic.querySelector(":scope > .roblarx-cardring");
+                    if (on && cfg().cardRings !== false && p) {
+                        if (!ring) { pic.classList.add("roblarx-cardpic"); pic.append(ring = el("span", { class: "roblarx-cardring" })); }
+                        ring.className = `roblarx-cardring is-${kind}`;
+                    } else ring?.remove();
+                }
+                let line = card.querySelector("[data-roblarx-status]");
+                if (!line) line = [...card.querySelectorAll("div, span, p")].find(e => !e.children.length && !e.closest(".roblarx-cardpin") && STATUS.test(e.textContent.trim()));
+                if (!line || !p) return;
+                if (!line.dataset.roblarxStatus) line.dataset.roblarxStatus = line.textContent; // Roblox's own text, to put back
+                line.textContent = on ? L.presenceText(p) : line.dataset.roblarxStatus;
+                line.classList.toggle("roblarx-cardstatus", on);
+                line.dataset.kind = kind;
+            }
             const addButtons = () => {
                 const word = cfg().pinStyle === "word";
-                if (cfg().pinButtons !== false) for (const a of document.querySelectorAll('#content a[href*="/users/"][href*="/profile"], main a[href*="/users/"][href*="/profile"]')) {
+                for (const card of document.querySelectorAll(".roblarx-card")) liveStatus(card, card.dataset.roblarxId);
+                for (const a of document.querySelectorAll('#content a[href*="/users/"][href*="/profile"], main a[href*="/users/"][href*="/profile"]')) {
                     const id = userOf(a), card = id && id !== st.me.id && cardOf(a, id);
-                    if (!card || card.querySelector(".roblarx-cardpin") || card.closest(".roblarx-card")) continue;
-                    card.classList.add("roblarx-card");
-                    card.append(R.theme.apply(el("button", { type: "button", class: "roblarx-cardpin", "data-id": id, onclick: e => { e.preventDefault(); e.stopPropagation(); togglePin(id); } })));
+                    if (!card || card.dataset.roblarxId || card.closest(".roblarx-card")) continue;
+                    card.classList.add("roblarx-card"); card.dataset.roblarxId = id;
+                    liveStatus(card, id);
+                    if (cfg().pinButtons !== false) card.append(R.theme.apply(el("button", { type: "button", class: "roblarx-cardpin", "data-id": id, onclick: e => { e.preventDefault(); e.stopPropagation(); togglePin(id); } })));
                 }
+                if (cfg().pinButtons === false) document.querySelectorAll(".roblarx-cardpin").forEach(b => b.remove());
                 for (const b of document.querySelectorAll(".roblarx-cardpin")) {
                     const on = st.order.includes(b.dataset.id), name = b.closest(".roblarx-card").querySelector("[class*=name]")?.textContent.trim() || "them";
                     b.classList.toggle("is-on", on); b.classList.toggle("is-word", word);
@@ -375,7 +398,7 @@
             const prev = redraw;
             redraw = force => { prev(force); addButtons(); };
             addButtons();
-            cleanups.push(() => { obs.disconnect(); document.querySelectorAll(".roblarx-cardpin").forEach(b => b.remove()); document.querySelectorAll(".roblarx-card").forEach(c => c.classList.remove("roblarx-card")); });
+            cleanups.push(() => { obs.disconnect(); document.querySelectorAll(".roblarx-cardpin").forEach(b => b.remove()); document.querySelectorAll(".roblarx-cardring").forEach(r => r.remove()); document.querySelectorAll("[data-roblarx-status]").forEach(l => { l.textContent = l.dataset.roblarxStatus; l.classList.remove("roblarx-cardstatus"); delete l.dataset.roblarxStatus; }); document.querySelectorAll(".roblarx-card").forEach(c => { c.classList.remove("roblarx-card"); delete c.dataset.roblarxId; }); });
         }
 
         return () => { st.stopped = true; cleanups.forEach(f => { try { f(); } catch { } }); };
