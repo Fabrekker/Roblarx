@@ -49,6 +49,7 @@
         box.addEventListener("change", () => { settings[group][key] = box.checked; save(); after?.(); });
         return box;
     }
+    const card = (...rows) => el("section", { class: "card" }, rows);
     const toolOf = id => S.tools.find(t => t.id === id);
     const isOn = t => settings[t.group][t.toggle] && (!t.needs || isOn(toolOf(t.needs)));
     function toolRow(t, redraw) {
@@ -59,8 +60,8 @@
         const text = words(t.label, blocked ? `Turn on ${toolOf(t.needs).label} to use this` : t.hint);
         return el("div", { class: `tool ${isOn(t) ? "" : "off"}` },
             opens ? el("button", { class: "name", type: "button", onclick: () => go(t.id) }, text) : el("label", { class: "name", for: box.id }, text),
-            box,
-            el("button", { class: `more ${opens ? "" : "none"}`, type: "button", tabindex: opens ? null : "-1", "aria-label": `${t.label} settings`, onclick: () => opens && go(t.id) }));
+            opens ? el("button", { class: "more", type: "button", "aria-label": `${t.label} settings`, onclick: () => go(t.id) }) : null,
+            box);
     }
     function settingRow(group, s) {
         let control;
@@ -92,20 +93,20 @@
             const has = x => `${x.label} ${x.hint || ""}`.toLowerCase().includes(q);
             body.className = q ? "found" : "";
             if (!q) {
-                const parts = tab === "look" ? lookPart() : tab === "data" ? await dataPart() : S.tools.filter(t => t.tab === tab).map(t => toolRow(t, draw));
+                const parts = tab === "look" ? lookPart() : tab === "data" ? await dataPart() : [card(...S.tools.filter(t => t.tab === tab).map(t => toolRow(t, draw)))];
                 if (!find.value.trim()) body.replaceChildren(...parts);
                 return;
             }
             const hits = S.tools.flatMap(t => [...(has(t) ? [toolRow(t, draw)] : []), ...(t.settings || []).filter(has).map(s => settingRow(t.group, s))]);
-            body.replaceChildren(...(hits.length ? hits : [el("p", { class: "empty", text: `Nothing called "${find.value.trim()}".` })]));
+            body.replaceChildren(...(hits.length ? [card(...hits)] : [el("p", { class: "empty", text: `Nothing called "${find.value.trim()}".` })]));
         };
         find.addEventListener("input", draw);
         await draw();
-        page.replaceChildren(el("div", { class: "top" }, el("img", { src: "../icons/icon128.png", alt: "" }), el("h1", { text: "Roblarx" })), find, bar, body);
+        page.replaceChildren(el("div", { class: "top" }, el("img", { src: "../icons/icon128.png", alt: "" }), el("h1", { text: "Roblarx" }), find), bar, body);
     }
 
     async function toolPage(t) {
-        return [subTop(t.label, t.toggle ? toggle(t.group, t.toggle, t.label) : null), ...(t.settings || []).map(s => settingRow(t.group, s)), ...(t.extra === "order" ? await orderPart() : [])];
+        return [subTop(t.label, t.toggle ? toggle(t.group, t.toggle, t.label) : null), (t.settings || []).length ? card(...t.settings.map(s => settingRow(t.group, s))) : null, ...(t.extra === "order" ? await orderPart() : [])];
     }
 
     function lookPart() {
@@ -126,9 +127,9 @@
         if (g.theme === "custom") mine.append(...customPart());
         const site = toggle("general", "site", "Color the Roblox website too");
         return [
-            ...circlesPart(),
-            el("h2", { class: "lab" }, "Theme", el("small", { text: "Auto = Roblox as it is" })), grid, mine,
-            el("div", { class: "set" }, el("label", { class: "name", for: site.id }, words("Color the Roblox website too", "Off = only what Roblarx adds")), site),
+            card(...circlesPart()),
+            card(el("h2", { class: "lab" }, "Theme", el("small", { text: "Auto = Roblox as it is" })), grid, mine,
+            el("div", { class: "set" }, el("label", { class: "name", for: site.id }, words("Color the Roblox website too", "Off = only what Roblarx adds")), site)),
         ];
     }
 
@@ -161,12 +162,12 @@
             return { item, show };
         });
         const reset = el("button", { class: "pill", type: "button", text: "Reset", onclick: () => { for (const c of S.statusColors) g[c.key] = c.default; save(); items.forEach(i => i.show()); } });
-        return [el("h2", { class: "lab first" }, "Status circles", el("small", { text: "Click one to change it" }), reset), el("div", { class: "circles" }, items.map(i => i.item))];
+        return [el("h2", { class: "lab" }, "Status circles", el("small", { text: "Click one to change it" }), reset), el("div", { class: "circles" }, items.map(i => i.item))];
     }
 
     // ---------- Your order + search to add ----------
     async function orderPart() {
-        if (!me) return [el("p", { class: "empty", text: "Open roblox.com while signed in, then come back here." })];
+        if (!me) return [card(el("p", { class: "empty", text: "Open roblox.com while signed in, then come back here." }))];
         const orderKey = `order:${me.id}`;
         const cache = (await store.get(`friends:${me.id}`)) || { list: [] };
         const heads = cache.heads || {};
@@ -208,7 +209,7 @@
         }
         add.addEventListener("input", drawResults);
         drawList();
-        return [el("h2", { class: "lab" }, "Your order", el("small", { text: "Drag to rearrange" })), list, add, results];
+        return [card(el("h2", { class: "lab" }, "Your order", el("small", { text: "Drag to rearrange" })), list, add, results)];
     }
 
     // ---------- Data: back up / restore + stats ----------
@@ -236,9 +237,9 @@
         });
         const stat = (k, v) => el("div", { class: "set" }, el("span", { class: "name", text: k }), el("span", { class: "val", text: v }));
         return [
-            el("p", { class: "say", text: "Your order and settings stay through every update. A second copy comes back by itself if Roblarx is ever removed and added again." }),
-            el("div", { class: "two" }, backup, restore, file), line,
-            stat("Live updates", String(s.live || 0)), stat("Backup checks", String(s.backup || 0)), stat("Last update", ago(s.last)), stat("In the background", ((await store.get("watch")) || {}).ok === false ? (await store.get("watch")).text : ago(((await store.get("watch")) || {}).at)), stat("Version", chrome.runtime.getManifest().version),
+            card(el("p", { class: "say", text: "Your order and settings stay through every update. A second copy comes back by itself if Roblarx is ever removed and added again." }),
+            el("div", { class: "two" }, backup, restore, file), line),
+            card(stat("Live updates", String(s.live || 0)), stat("Backup checks", String(s.backup || 0)), stat("Last update", ago(s.last)), stat("In the background", ((await store.get("watch")) || {}).ok === false ? (await store.get("watch")).text : ago(((await store.get("watch")) || {}).at)), stat("Version", chrome.runtime.getManifest().version)),
         ];
     }
 
