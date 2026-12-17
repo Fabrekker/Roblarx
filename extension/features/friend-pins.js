@@ -67,7 +67,7 @@
             if (!(await R.store.get(friendsKey()))) await loading; // first visit: nothing to show until it's here
             if (st.stopped) return;
             if (isHome()) await syncHome();
-            if (isConnections() && (cfg().searchBox !== false || cfg().pinButtons !== false)) mountConnectionsPage();
+            if (isConnections() && cfg().pinButtons !== false) mountConnectionsPage();
             startUpdates();
             await loading;
             refreshPresence(null).catch(e => R.log("presence failed", e));
@@ -340,43 +340,42 @@
         }
 
         // ---------- Connections page: Pin buttons + search ----------
+        // One pin per person on the Connections page, in the top corner of their card, in the same style as on Home.
+        // (No search of our own here: Roblox's page has one.)
         function mountConnectionsPage() {
-            const panel = R.theme.apply(el("div", { class: "roblarx-panel" }));
-            panel.style.fontFamily = getComputedStyle(document.body).fontFamily;
-            const input = el("input", { class: "roblarx-search", type: "search", placeholder: "Search your connections to pin" });
-            const results = el("div", { class: "roblarx-results" });
-            panel.append(el("div", { class: "roblarx-title", text: "Pin to your Home row" }), input, results);
-            if (cfg().searchBox !== false) (document.querySelector("#content, main") || document.body).prepend(panel);
-            const showResults = () => {
-                const q = input.value.trim().toLowerCase();
-                results.replaceChildren(...(!q ? [] : st.friends
-                    .filter(f => `${f.displayName} ${f.name}`.toLowerCase().includes(q)).slice(0, 8)
-                    .map(f => {
-                        const on = st.order.includes(f.id);
-                        return el("div", { class: "roblarx-result" },
-                            el("span", { text: `${f.displayName || f.name}` }, el("small", { text: f.name ? ` @${f.name}` : "" })),
-                            el("button", { type: "button", class: `roblarx-btn ${on ? "is-on" : ""}`, text: on ? "Pinned" : "Pin", onclick: () => togglePin(f.id) }));
-                    })));
-            };
-            input.addEventListener("input", showResults);
-
-            const addButtons = () => {
-                if (cfg().pinButtons === false) return;
-                for (const a of document.querySelectorAll('#content a[href*="/users/"][href*="/profile"], main a[href*="/users/"][href*="/profile"]')) {
-                    const id = (a.getAttribute("href").match(/\/users\/(\d+)\/profile/) || [])[1];
-                    const card = a.closest("li, [class*='card'], [class*='Card']");
-                    if (!id || !card || id === st.me.id || card.querySelector(".roblarx-cardpin") || panel.contains(card)) continue;
-                    card.classList.add("roblarx-card");
-                    card.append(R.theme.apply(el("button", { type: "button", class: "roblarx-btn roblarx-cardpin", "data-id": id, onclick: e => { e.preventDefault(); e.stopPropagation(); togglePin(id); } })));
+            const userOf = a => (a.getAttribute("href").match(/\/users\/(\d+)\/profile/) || [])[1];
+            // A card holds several links to the same person (picture, name): take the biggest box that is only about them
+            function cardOf(a, id) {
+                let card = a;
+                for (let up = a.parentElement; up && up !== document.body && !up.matches("main, #content, ul, ol"); up = up.parentElement) {
+                    const ids = new Set([...up.querySelectorAll('a[href*="/users/"][href*="/profile"]')].map(userOf).filter(Boolean));
+                    if (ids.size !== 1 || !ids.has(id) || up.getBoundingClientRect().width > 700) break;
+                    card = up;
                 }
-                for (const b of document.querySelectorAll(".roblarx-cardpin")) { const on = st.order.includes(b.dataset.id); b.textContent = on ? "Pinned" : "Pin"; b.classList.toggle("is-on", on); }
+                return card === a ? null : card;
+            }
+            const addButtons = () => {
+                const word = cfg().pinStyle === "word";
+                if (cfg().pinButtons !== false) for (const a of document.querySelectorAll('#content a[href*="/users/"][href*="/profile"], main a[href*="/users/"][href*="/profile"]')) {
+                    const id = userOf(a), card = id && id !== st.me.id && cardOf(a, id);
+                    if (!card || card.querySelector(".roblarx-cardpin") || card.closest(".roblarx-card")) continue;
+                    card.classList.add("roblarx-card");
+                    card.append(R.theme.apply(el("button", { type: "button", class: "roblarx-cardpin", "data-id": id, onclick: e => { e.preventDefault(); e.stopPropagation(); togglePin(id); } })));
+                }
+                for (const b of document.querySelectorAll(".roblarx-cardpin")) {
+                    const on = st.order.includes(b.dataset.id), name = b.closest(".roblarx-card").querySelector("[class*=name]")?.textContent.trim() || "them";
+                    b.classList.toggle("is-on", on); b.classList.toggle("is-word", word);
+                    b.textContent = word ? (on ? "Pinned" : "Pin") : "";
+                    b.title = on ? "Pinned to your Home row (click to unpin)" : "Pin to your Home row";
+                    b.setAttribute("aria-label", `${on ? "Unpin" : "Pin"} ${name}`);
+                }
             };
             const obs = new MutationObserver(() => { clearTimeout(obs.t); obs.t = setTimeout(addButtons, 300); });
             obs.observe(document.body, { childList: true, subtree: true });
             const prev = redraw;
-            redraw = force => { prev(force); addButtons(); showResults(); };
+            redraw = force => { prev(force); addButtons(); };
             addButtons();
-            cleanups.push(() => { obs.disconnect(); panel.remove(); document.querySelectorAll(".roblarx-cardpin").forEach(b => b.remove()); });
+            cleanups.push(() => { obs.disconnect(); document.querySelectorAll(".roblarx-cardpin").forEach(b => b.remove()); document.querySelectorAll(".roblarx-card").forEach(c => c.classList.remove("roblarx-card")); });
         }
 
         return () => { st.stopped = true; cleanups.forEach(f => { try { f(); } catch { } }); };

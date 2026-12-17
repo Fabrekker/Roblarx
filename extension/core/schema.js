@@ -52,8 +52,7 @@
             { id: "search", tab: "home", label: "Connection search", hint: "Find anyone right from Home", group: "friendPins", toggle: "homeSearch", default: true, needs: "row" },
             { id: "card", tab: "home", label: "Game card", hint: "See a friend's game and join", group: "friendPins", toggle: "gameCard", default: true, needs: "row",
                 settings: [{ key: "background", type: "toggle", label: "Keep track in the background", hint: "Right play times without a Roblox tab, while your browser is open", default: true }] },
-            { id: "pins", tab: "connections", label: "Pin buttons", hint: "Pin people straight from their card", group: "friendPins", toggle: "pinButtons", default: true },
-            { id: "pinSearch", tab: "connections", label: "Search to pin", hint: "Look someone up and pin them", group: "friendPins", toggle: "searchBox", default: true },
+            { id: "pins", tab: "connections", label: "Pin buttons", hint: "A pin on each card (Roblox has its own search there)", group: "friendPins", toggle: "pinButtons", default: true },
         ],
     };
 

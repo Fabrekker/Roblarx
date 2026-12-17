@@ -3,7 +3,7 @@
 A browser extension that makes the Roblox website better: see what your friends are playing, join them in one click, and give
 the whole site your own colors.
 
-**Version 0.7.3** · Works on Brave, Chrome, Edge, Opera, Opera GX and Vivaldi (not Firefox)
+**Version 0.7.4** · Works on Brave, Chrome, Edge, Opera, Opera GX and Vivaldi (not Firefox)
 
 ## What it does
 - **Your connections, your order.** Drag friends anywhere on your home page, or pin them. Online status updates live.

@@ -118,27 +118,20 @@
 @media (prefers-reduced-motion: reduce) { .roblarx-row *, .roblarx-gamecard * { transition: none !important; } }
 
 /* ---------- Connections page ---------- */
-.roblarx-panel {
-    margin: 0 0 16px; padding: 14px 16px; border-radius: 14px;
-    background: var(--rx-surface); border: 1px solid var(--rx-border);
-}
-.roblarx-panel .roblarx-title { font-size: 16px; font-weight: 700; color: var(--rx-text); display: block; margin-bottom: 10px; }
-.roblarx-search {
-    width: 100%; box-sizing: border-box; padding: 9px 12px; border-radius: 10px;
-    border: 1px solid var(--rx-border); background: var(--rx-bg); color: var(--rx-text); font: inherit; outline: none;
-}
-.roblarx-search:focus { border-color: var(--rx-accent); }
-.roblarx-results { margin-top: 6px; }
-.roblarx-result { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--rx-border); color: var(--rx-text); }
-.roblarx-result:last-child { border-bottom: none; }
-.roblarx-result small { color: var(--rx-muted); }
-.roblarx-btn {
-    font: 600 12px/1 inherit; padding: 6px 12px; border-radius: 999px; cursor: pointer;
-    border: 1px solid var(--rx-accent); background: transparent; color: var(--rx-accent);
-}
-.roblarx-btn.is-on { background: var(--rx-accent); color: var(--rx-on-accent); }
+/* ---------- Connections page: a pin on each card ---------- */
+/* Same round pin as on Home: quiet until you hover the card, filled blue when they're pinned. */
 .roblarx-card { position: relative; }
-.roblarx-cardpin { position: absolute; top: 8px; right: 8px; z-index: 2; }
+.roblarx-cardpin {
+    position: absolute; top: 8px; right: 8px; z-index: 2; width: 30px; height: 30px; padding: 0; margin: 0; border-radius: 50%; border: none; cursor: pointer;
+    display: grid; place-items: center; background: color-mix(in srgb, #fff 10%, transparent); color: #f7f7f8; opacity: 0; transition: opacity .12s, background .12s; box-shadow: none;
+}
+.roblarx-cardpin::before { content: ""; width: 14px; height: 14px; background: currentColor; -webkit-mask: var(--rx-pin-shape) center / contain no-repeat; mask: var(--rx-pin-shape) center / contain no-repeat; }
+.roblarx-card:hover .roblarx-cardpin, .roblarx-cardpin:focus-visible, .roblarx-cardpin.is-on { opacity: 1; }
+.roblarx-cardpin:hover { background: color-mix(in srgb, #fff 18%, transparent); }
+.roblarx-cardpin.is-on { background: var(--rx-accent); color: var(--rx-on-accent); }
+.roblarx-cardpin.is-word { width: auto; height: auto; padding: 5px 11px; border-radius: 8px; font: 600 12px/1 inherit; }
+.roblarx-cardpin.is-word::before { display: none; }
+.roblarx-card, .roblarx-row { --rx-pin-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 1h6l-.7 4.600L13 8.400v1.100H8.700V15H7.300V9.500H3V8.400l2.700-2.800z'/%3E%3C/svg%3E"); }
 
 /* "Roblarx updated" note (shown when the extension updated while this tab was open) */
 .roblarx-toast {
