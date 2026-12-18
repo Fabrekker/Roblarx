@@ -156,17 +156,17 @@
 .roblarx-toast button { margin-left: 10px; }
 
 /* ---------- Notifications on Roblox pages ---------- */
-.roblarx-alerts { position: fixed; top: 56px; right: 18px; z-index: 99998; display: flex; flex-direction: column; gap: 8px; width: 320px; font: 14px/1.35 "Builder Sans", "Segoe UI", system-ui, sans-serif; }
+.roblarx-alerts { position: fixed; top: 56px; right: 18px; z-index: 99998; display: flex; flex-direction: column; gap: 8px; width: 380px; font: 15px/1.35 "Builder Sans", "Segoe UI", system-ui, sans-serif; }
 .roblarx-alert {
     display: flex; align-items: center; gap: 11px; padding: 10px 10px 10px 11px; border-radius: 12px; background: var(--rx-surface); color: var(--rx-text);
     border: 1px solid var(--rx-border); box-shadow: 0 10px 26px rgba(0, 0, 0, .45); animation: roblarx-in .28s cubic-bezier(.2, 1.3, .4, 1);
 }
 .roblarx-alert.is-gone { opacity: 0; transform: translateX(16px); transition: opacity .2s, transform .2s; }
 @keyframes roblarx-in { from { opacity: 0; transform: translateY(-10px) scale(.96); } }
-.roblarx-alert-pic { flex: none; width: 42px; height: 42px; border-radius: 50%; overflow: hidden; background: var(--rx-raised); color: var(--rx-text); display: grid; place-items: center; font-weight: 700; text-decoration: none; box-shadow: 0 0 0 2px var(--st-game, #02b757); }
+.roblarx-alert-pic { flex: none; width: 48px; height: 48px; border-radius: 50%; overflow: hidden; background: var(--rx-raised); color: var(--rx-text); display: grid; place-items: center; font-weight: 700; text-decoration: none; box-shadow: 0 0 0 2px var(--st-game, #02b757); }
 .roblarx-alert-pic img { width: 100%; height: 100%; display: block; }
 .roblarx-alert-text { flex: 1; min-width: 0; }
-.roblarx-alert-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.roblarx-alert-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; } /* up to 2 lines, so you can read what they're doing */
 .roblarx-alert-sub { color: var(--rx-muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .roblarx-alerts .roblarx-alert-join { flex: none; padding: 6px 13px; border-radius: 8px; background: var(--rx-accent); color: var(--rx-on-accent); font-weight: 700; text-decoration: none; }
 .roblarx-alert-x { flex: none; width: 24px; height: 24px; margin: 0; padding: 0; border: none; border-radius: 6px; background: none; color: var(--rx-muted); cursor: pointer; font: 18px/1 sans-serif; }
@@ -227,3 +227,5 @@
 .btn.small { height: 28px; padding: 0 12px; font-size: 12.5px; }
 .roblarx-row .roblarx-head .roblarx-layoutbtn { margin: 0 -8px 0 auto; } /* 16px row gap - 8 = 8px from Search connections */
 .roblarx-row .roblarx-head .roblarx-layoutbtn:last-child { margin-right: 0; }
+.roblarx-gc-gamelink { display: block; color: inherit; text-decoration: none; cursor: pointer; }
+.roblarx-gc-gamelink:hover .roblarx-gc-title { text-decoration: underline; }

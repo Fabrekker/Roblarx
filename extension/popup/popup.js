@@ -108,6 +108,8 @@
             control = el("select", { "aria-label": s.label }, s.options.map(o => typeof o === "object" ? el("option", { value: o.value, text: o.label }) : el("option", { value: String(o), text: `Every ${o}${s.unit ? ` ${s.unit}` : ""}` })));
             control.value = String(settings[group][s.key]);
             control.addEventListener("change", () => { settings[group][s.key] = typeof s.default === "number" ? Number(control.value) : control.value; save(); });
+        } else if (s.type === "number") { // a number you type (e.g. days; 0 can mean "forever")
+            control = el("span", { class: "numbox" }, el("input", { type: "number", min: s.min ?? 0, max: s.max ?? 9999, value: settings[group][s.key] ?? s.default, "aria-label": s.label, onchange: e => { const v = Math.max(s.min ?? 0, Math.min(s.max ?? 9999, Math.round(Number(e.target.value) || 0))); e.target.value = v; settings[group][s.key] = v; save(); } }), s.unit ? el("span", { text: s.unit }) : null);
         } else if (s.type === "action") { // a button that saves something once (e.g. Reset Home layout)
             control = el("button", { class: "btn small", type: "button", text: s.button, "aria-label": s.label, onclick: async () => { await chrome.storage.local.set(s.store); control.textContent = s.done; setTimeout(() => control.textContent = s.button, 1800); } });
         } else control = toggle(group, s.key, s.label);
@@ -152,7 +154,7 @@
     }
 
     async function toolPage(t) {
-        return [subTop(t.label, t.toggle ? toggle(t.group, t.toggle, t.label) : null), (t.settings || []).length ? card(...t.settings.map(s => settingRow(t.group, s))) : null, ...(t.extra === "order" ? await orderPart() : t.extra === "alertPeople" ? await alertPeoplePart() : t.extra === "activity" ? await activityPart() : [])];
+        return [subTop(t.label, t.toggle ? toggle(t.group, t.toggle, t.label) : null), (t.settings || []).length ? card(...t.settings.map(s => settingRow(t.group, s))) : null, ...(t.extra === "order" ? await orderPart() : t.extra === "alertPeople" ? await alertPeoplePart() : t.extra === "activity" ? await activityPart() : t.extra === "toActivity" ? [card(el("button", { class: "set linkrow", type: "button", onclick: () => go("activity") }, el("span", { class: "name", text: "Open the Activity log" }), el("span", { class: "more", "aria-hidden": "true" })))] : [])];
     }
 
     // A game's details from Roblox (picture, creator, playing, likes): public lookups only, cached while the popup is open
@@ -173,11 +175,13 @@
         const me = await store.get("me"), id = me && me.id;
         const all = (id && (await store.get(`activity:${id}`))) || [], cache = (id && (await store.get(`friends:${id}`))) || { list: [] };
         const names = new Map(cache.list.map(f => [String(f.id), f.displayName || f.name || "Someone"]));
-        const ui2 = (await store.get("ui")) || {}; let hours = ui2.activityHours || 24;
+        const ui2 = (await store.get("ui")) || {}; let hours = ui2.activityHours || 24, everyone = ui2.activityEveryone === true, gamesOnly = ui2.activityGamesOnly === true;
+        const saveUi = () => store.set("ui", { ...ui2, tab, activityHours: hours, activityEveryone: everyone, activityGamesOnly: gamesOnly });
+        const belled = new Set(((id && (await store.get(`alerts:${id}`))) || []).map(String));
         const list = el("div", { class: "actlist" });
         const fill = () => {
-            const from = Date.now() - hours * 3_600_000, items = all.filter(e => e.t >= from).sort((a, b) => b.t - a.t); // newest first
-            if (!items.length) return list.replaceChildren(el("p", { class: "say small", text: "Nothing yet. What your friends do shows up here (also what the Helper saw while the browser was closed)." }));
+            const from = Date.now() - hours * 3_600_000, items = all.filter(e => e.t >= from && (everyone || belled.has(String(e.id))) && (!gamesOnly || e.kind === "game")).sort((a, b) => b.t - a.t); // newest first; your bell people unless "Everyone"
+            if (!items.length) return list.replaceChildren(el("p", { class: "say small", text: everyone ? "Nothing yet. What your friends do shows up here (also what the Helper saw while the browser was closed)." : "Nothing from your bell people yet. Put the bell on someone to see them here, or switch to Everyone." }));
             let day = ""; const rows = [];
             for (const e of items) {
                 const d = new Date(e.t), today = new Date().toDateString(), y = new Date(Date.now() - 86_400_000).toDateString();
@@ -207,11 +211,17 @@
             list.replaceChildren(...rows);
         };
         const seg = el("div", { class: "seg" }, [[24, "24h"], [72, "3 days"], [168, "Week"]].map(([h, label]) => {
-            const b = el("button", { type: "button", class: h === hours ? "on" : "", text: label, onclick: () => { hours = h; store.set("ui", { ...ui2, tab, activityHours: h }); seg.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); fill(); } });
+            const b = el("button", { type: "button", class: h === hours ? "on" : "", text: label, onclick: () => { hours = h; saveUi(); seg.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); fill(); } });
             return b;
         }));
+        const who = el("div", { class: "seg" }, [[false, "🔔 Bell"], [true, "Everyone"]].map(([all2, label]) => {
+            const b = el("button", { type: "button", class: all2 === everyone ? "on" : "", text: label, onclick: () => { everyone = all2; saveUi(); who.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); fill(); } });
+            return b;
+        }));
+        // "Games only": just people joining games (no online / offline / left)
+        const games = el("label", { class: "actgames" }, el("input", { type: "checkbox", checked: gamesOnly, onchange: e => { gamesOnly = e.target.checked; saveUi(); fill(); } }), "Games only");
         fill();
-        return [el("div", { class: "acthead" }, seg), card(list)];
+        return [el("div", { class: "acthead" }, who, seg), el("div", { class: "actsub" }, games), card(list)];
     }
 
     function lookPart() {
@@ -319,6 +329,17 @@
     // ---------- Notifications: the people you picked ----------
     async function alertPeoplePart() {
         if (!me) return [card(el("p", { class: "empty", text: "Open roblox.com while signed in, then come back here." }))];
+        // A real test: looks up one of your bell people right now and shows it as a notification
+        const said = el("small", { class: "testsaid" });
+        const testBtn = el("button", { class: "btn small", type: "button", text: "Send test notification", onclick: async () => {
+            said.textContent = "Checking with Roblox..."; said.className = "testsaid";
+            const r = await chrome.runtime.sendMessage({ type: "testAlert" }).catch(() => null);
+            said.textContent = r ? (r.ok ? `Sent: ${r.title.replace(/^Test: /, "")}` : r.why) : "Couldn't send it. Try again in a moment."; said.className = `testsaid ${r && r.ok ? "is-ok" : "is-bad"}`;
+        } });
+        const testRow = card(el("div", { class: "set" }, el("label", { class: "name" }, "Test it", el("small", { text: "A real check on one of your bell people, shown as a notification" })), testBtn), said);
+        return [testRow, ...(await alertPeopleRest())];
+    }
+    async function alertPeopleRest() {
         const key = `alerts:${me.id}`, cache = (await store.get(`friends:${me.id}`)) || { list: [] }, heads = cache.heads || {};
         const byId = new Map(cache.list.map(f => [f.id, f])), pinned = ((await store.get(`order:${me.id}`)) || []).map(String);
         let picked = ((await store.get(key)) || []).map(String);

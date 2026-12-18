@@ -79,12 +79,15 @@
             const facts = g ? [["Genre", g.genre], ["Updated", L.agoText(g.updated, Date.now())]].filter(x => x[1]) : [];
             const liked = g ? L.likedText(g.up, g.down) : "";
             const canJoin = L.canJoin(p);
+            // The game (picture + name): opens its page on the Servers tab, where they are playing. Never joins: only Join does
+            const place = (g && g.place) || p.rootPlaceId || p.placeId || "", servers = place ? `https://www.roblox.com/games/${place}#!/game-instances` : "";
+            const toGame = child => servers ? el("a", { class: "roblarx-gc-gamelink", href: servers, title: "Open the game's servers (doesn't join)" }, child) : child;
             card.replaceChildren(...[
-                uni ? el("div", { class: "roblarx-gc-img" }, g && g.image ? el("img", { src: g.image, alt: "" }) : null) : null,
+                uni ? toGame(el("div", { class: "roblarx-gc-img" }, g && g.image ? el("img", { src: g.image, alt: "" }) : null)) : null,
                 el("div", { class: "roblarx-gc-body" },
                     uni || (kind === "game" && p.lastLocation)
                         ? [
-                            el("div", { class: "roblarx-gc-title", text: (g && g.name) || p.lastLocation || "In game" }),
+                            toGame(el("div", { class: "roblarx-gc-title", text: (g && g.name) || p.lastLocation || "In game" })),
                             g && g.by ? el("div", { class: "roblarx-gc-by", text: `By ${g.by}` }) : null,
                             g && g.about ? el("p", { class: "roblarx-gc-about", text: g.about }) : null,
                             g ? el("div", { class: "roblarx-gc-counts" },

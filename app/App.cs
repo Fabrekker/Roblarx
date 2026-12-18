@@ -369,8 +369,9 @@ class Win : Window
         {
             rows.Children.Clear();
             int hours = (int)Helper.PrefNum("activityHours", 24);
-            var items = shotActivity ?? Helper.Activity(hours);
-            if (items.Count == 0) { rows.Children.Add(T("Nothing yet. Activity shows up here while the helper is running (the browser closed).", 12.5, false, Quiet, new Thickness(4, 6, 4, 0))); return; }
+            bool everyone = Helper.Pref("activityEveryone", false); var bells = Helper.Belled();
+            var items = (shotActivity ?? Helper.Activity(hours)).Where(x => (everyone || shotActivity != null || bells.Contains(Convert.ToString(x["id"]))) && (!Helper.Pref("activityGamesOnly", false) || x.ContainsKey("game"))).ToList(); // your bell people unless "Everyone"
+            if (items.Count == 0) { rows.Children.Add(T(everyone ? "Nothing yet. Activity shows up here while the helper is running (the browser closed)." : "Nothing from your bell people yet. Put the bell on someone in Roblarx, or switch to Everyone.", 12.5, false, Quiet, new Thickness(4, 6, 4, 0))); return; }
             string day = null;
             foreach (var a in items)
             {
@@ -409,9 +410,19 @@ class Win : Window
             }
         };
         fill();
-        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) }; DockPanel.SetDock(pick, Dock.Right); head.Children.Add(pick); head.Children.Add(T("Activity", 15, true, Ink, new Thickness(2, 0, 0, 0)));
-        var scroll = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 520 };
-        return new StackPanel { Margin = new Thickness(0, 4, 18, 20), Width = 300, Children = { head, Box(scroll, new Thickness(0)) } };
+        var whoPick = new StackPanel { Orientation = Orientation.Horizontal }; var whoSegs = new List<ToggleButton>();
+        foreach (var o in new[] { new object[] { false, "🔔 Bell" }, new object[] { true, "Everyone" } })
+        {
+            var b = new ToggleButton { Content = o[1], Tag = o[0], IsChecked = Helper.Pref("activityEveryone", false) == (bool)o[0], Template = SegLook(whoSegs.Count == 0, (bool)o[0]), Cursor = Cursors.Hand, Foreground = Ink, FontSize = 12, FontWeight = FontWeights.SemiBold };
+            b.Click += (x, e) => { Helper.SetPref("activityEveryone", (bool)b.Tag); foreach (var y in whoSegs) y.IsChecked = y == b; fill(); };
+            whoSegs.Add(b); whoPick.Children.Add(b);
+        }
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) }; DockPanel.SetDock(pick, Dock.Right); head.Children.Add(pick); head.Children.Add(whoPick);
+        // "Games only": just people joining games (no online / offline / left)
+        var gamesBox = new CheckBox { IsChecked = Helper.Pref("activityGamesOnly", false), Content = T("Games only", 12, false, Quiet, new Thickness(4, 0, 0, 0)), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, -2, 2, 6), Cursor = Cursors.Hand };
+        gamesBox.Click += (x, e) => { Helper.SetPref("activityGamesOnly", gamesBox.IsChecked == true); fill(); };
+        var scroll = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 496 };
+        return new StackPanel { Margin = new Thickness(0, 4, 18, 20), Width = 300, Children = { head, gamesBox, Box(scroll, new Thickness(0)) } };
     }
     string shotAccount; // pictures only: shows the "helper is on" screen with a made-up name
     public void HelperScreen()

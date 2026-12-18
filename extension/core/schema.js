@@ -70,14 +70,14 @@
             { id: "site", tab: "website", label: "Theme the whole website", hint: "Your theme colors Roblox too (pick one in Look)", group: "general", toggle: "site", default: true },
             {
                 id: "alerts", tab: "settings", label: "Notifications", hint: "When people you pick join a game or get on",
-                info: ["Speed: live while a Roblox tab is open, otherwise about every 5 seconds.","Browser closed: turn on \"Keep running when Brave is closed\" or use the Helper.","Quiet by default: \"Catch me up\" and \"Outside of Roblox\" are extras."],
+                info: ["Speed: live while a Roblox tab is open, otherwise about every 5 seconds.","Browser closed: turn on \"Keep running when Brave is closed\" or use the Helper.","Windows notifications: on by default, also while you're on Roblox (the helper sends them when the browser is closed). \"Catch me up\" is an extra."],
                 group: "alerts", toggle: "enabled", default: true,
                 settings: [
                     { key: "game", type: "toggle", label: "Joins a game", default: true },
                     { key: "online", type: "toggle", label: "Comes online", hint: "Off = only when they join a game", default: true },
                     { key: "page", type: "toggle", label: "While I'm on Roblox", hint: "A card at the top, only for what happens right then", default: true },
                     { key: "catchup", type: "toggle", label: "Catch me up", hint: "When you open Roblox: one card with who got on while you were away", default: false },
-                    { key: "desktop", type: "toggle", label: "Outside of Roblox", hint: "Windows notifications when you're not on a Roblox page", default: false },
+                    { key: "windows", type: "toggle", label: "Windows notifications", hint: "A Windows popup too, even while you're on Roblox", default: true },
                 ],
                 extra: "alertPeople",
             },
@@ -88,13 +88,13 @@
             },
             {
                 id: "helper", tab: "settings", label: "Helper program (optional)", hint: "Stats + notifications with the browser closed, using far less memory",
-                info: ["What: a small Windows program (in the Roblarx app) that keeps stats and notifications going with the browser closed, using far less memory.","Your login: you paste it into the app. 100% encrypted with Windows' own encryption and only ever sent to Roblox.","Skeptical? Fair. It's open source, so anyone can read it. No program can protect a login on a PC that already has a virus.","Safe: it only looks things up and never changes your account.","Turn it on: open the Roblarx app > Helper (optional). Get it at github.com/Fabrekker/Roblarx","No login? Use \"Keep running when Brave is closed\" instead. It's the same thing, it just takes more memory."],
+                info: ["What: a small Windows program (in the Roblarx app) that keeps stats and notifications going with the browser closed, using far less memory.","Your login: you paste it into the app. 100% encrypted with Windows' own encryption and only ever sent to Roblox.","Skeptical? Fair. It's open source, so anyone can read it. No program can protect a login on a PC that already has a virus.","Safe: it only looks things up and never changes your account.","Turn it on: open the Roblarx app > Helper (optional). Get it at github.com/Fabrekker/Roblarx","No login? Use \"Keep running when Brave is closed\" instead. It's the same thing, it just takes more memory, but it's less risky."],
                 status: "helper",
             },
             {
-                id: "history", tab: "settings", label: "Activity history", hint: "Past sessions for stats (what friends played, how long)", group: "general",
-                settings: [{ key: "historyDays", type: "select", label: "Keep it for", default: 30, options: [{ value: "0", label: "Off" }, { value: "7", label: "7 days" }, { value: "30", label: "30 days" }, { value: "90", label: "90 days" }] }],
-                info: ["Kept: on your PC only, in your browser's storage. Never uploaded.","Helper: it writes what it sees to a folder that Roblarx empties each time it reads it.","Amount: up to 20 sessions per friend. Off = only each friend's last session."],
+                id: "history", tab: "settings", label: "Activity log settings", hint: "How long play sessions and the log are kept", group: "general", extra: "toActivity",
+                settings: [{ key: "keepDays", type: "number", label: "Delete data after", unit: "days", hint: "0 = indefinite (never deleted)", default: 7, min: 0, max: 3650 }],
+                info: ["What: friends' past play sessions (for stats and offline details) and the Activity log. The helper follows the same number.", "Not touched: your settings, pins, colors and layout are never deleted by this.", "0 = indefinite: kept until you change this (Brave still limits how much an extension can store, so there is a very high safety cap).", "Kept: on your PC only, in your browser's storage. Never uploaded."],
             },
             { id: "pins", tab: "connections", label: "Pin buttons", hint: "A pin on each card (Roblox has its own search there)", group: "friendPins", toggle: "pinButtons", default: true },
         ],
@@ -108,6 +108,7 @@
             if (t.toggle) g[t.toggle] = t.default;
             for (const s of t.settings || []) if (s.type !== "action") g[s.key] = s.default;
         }
+        out.alerts.desktop = out.alerts.desktop ?? false; // retired switch ("Outside of Roblox"), replaced by "Windows notifications"
         out.friendPins.searchBox = out.friendPins.searchBox ?? true; // retired switch (Connections page search); kept so saved settings never lose a key
         return out;
     };

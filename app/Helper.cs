@@ -200,11 +200,20 @@ static class Helper
                 lines.Add(Json.Serialize(row));
             }
             if (lines.Count > 0) File.AppendAllLines(P("activity.jsonl"), lines);
-            var fi = new FileInfo(P("activity.jsonl")); // keep it small: only the last 30 days
-            if (fi.Exists && fi.Length > 2 << 20) { long cut = Now() - 30L * 86400000; File.WriteAllLines(P("activity.jsonl"), File.ReadAllLines(P("activity.jsonl")).Where(l => { try { return Convert.ToInt64(Json.Deserialize<Dictionary<string, object>>(l)["t"]) >= cut; } catch { return false; } })); }
+            // "Delete data after N days" from Roblarx (0 = forever, with a size cap so it can never fill the disk); checked hourly
+            object kd; int days = cfg != null && cfg.TryGetValue("keepDays", out kd) ? Convert.ToInt32(kd) : 7;
+            var fi = new FileInfo(P("activity.jsonl"));
+            if (fi.Exists && (Now() - lastPrune > 3600000 || fi.Length > 20 << 20))
+            {
+                lastPrune = Now(); long cut = days > 0 ? Now() - days * 86400000L : 0;
+                var keep = File.ReadAllLines(P("activity.jsonl")).Where(l => { try { return Convert.ToInt64(Json.Deserialize<Dictionary<string, object>>(l)["t"]) >= cut; } catch { return false; } }).ToList();
+                if (keep.Count > 50000) keep = keep.Skip(keep.Count - 50000).ToList();
+                File.WriteAllLines(P("activity.jsonl"), keep);
+            }
         }
         catch { }
     }
+    public static HashSet<string> Belled() { var cfg = Config(); return new HashSet<string>(cfg == null ? new List<string>() : Ids(cfg, "picked")); } // your bell people (from Roblarx)
     public static List<Dictionary<string, object>> Activity(int hours)
     {
         var list = new List<Dictionary<string, object>>(); long from = Now() - hours * 3600000L;
@@ -242,10 +251,20 @@ static class Helper
     static readonly Dictionary<string, long> seenAt = new Dictionary<string, long>(); // id -> when we last saw them (so time in between counts)
     // One full round, exactly like the running helper does it (used by the automatic checks): look up, decide the
     // notifications, write Activity. Returns the notification texts.
+    // Roblarx (the browser) tells where everyone is right now ("now"): take it over, so closing the browser never looks
+    // like everyone just changed (that used to reset play times)
+    static long nowAt, lastPrune;
+    static void TakeOver(Dictionary<string, object> cfg)
+    {
+        object at, nw; if (cfg == null || !cfg.TryGetValue("at", out at) || Convert.ToInt64(at) <= nowAt || !cfg.TryGetValue("now", out nw) || !(nw is Dictionary<string, object>)) return;
+        nowAt = Convert.ToInt64(at); Check(new string[0]); // make sure what it saw before is loaded first
+        foreach (var kv in (Dictionary<string, object>)nw) { last[kv.Key] = Convert.ToString(kv.Value); seenAt[kv.Key] = Now(); }
+        try { File.WriteAllText(P("seen.json"), Json.Serialize(last.ToDictionary(kv => kv.Key, kv => new Dictionary<string, object> { { "s", kv.Value }, { "t", seenAt.ContainsKey(kv.Key) ? seenAt[kv.Key] : 0 } }))); } catch { }
+    }
     public static List<string> Cycle(IEnumerable<string> ids)
     {
         Check(new string[0]); // loads what it saw before
-        var cfg = Config(); var before = new Dictionary<string, string>(last);
+        var cfg = Config(); TakeOver(cfg); var before = new Dictionary<string, string>(last);
         var ch = Check(ids); if (ch == null || cfg == null) return new List<string>();
         var news = News(ch, cfg, before).ToList(); Remember(ch, cfg, before, news);
         return news.Select(n => n[1]).ToList();
@@ -306,7 +325,7 @@ static class Helper
         long nextAll = 0;
         while (!stopping())
         {
-            var cfg = Config();
+            var cfg = Config(); TakeOver(cfg);
             if (cfg != null && HasLogin && !BrowserOn() && !paused && DateTime.Now >= pauseUntil) // the browser open = Roblarx does it all; the helper stands by. Roblox asked to wait = no lookups at all until then
             {
                 var picked = Ids(cfg, "picked"); bool all = Now() > nextAll;

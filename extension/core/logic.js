@@ -203,6 +203,10 @@
             for (const e of list) {
                 const id = String(e.id), have = out[id];
                 if (have && have.s >= e.t) continue;
+                // Already known exactly like this (same game + server, or same online/offline): not a real change, so the
+                // exact start time Roblarx has is kept (the helper only thought it changed because it was standing by)
+                const kind = Number(e.p) === 2 ? "game" : Number(e.p) === 1 ? "online" : Number(e.p) === 3 ? "studio" : "offline";
+                if (have && have.v === kind && (kind !== "game" || String(have.g || "") === String(e.g || ""))) continue;
                 // the helper saw their old status until e.prev: count that time (it checks every 2 minutes or faster)
                 if (have && e.prev > have.s && e.prev < e.t) out = { ...out, [id]: { ...have, s: e.prev } };
                 presence[id] = { userId: Number(id), userPresenceType: Number(e.p) || 0, universeId: Number(e.k) || null, gameId: e.g || null, lastLocation: e.n || "", rootPlaceId: Number(e.pl) || null };
