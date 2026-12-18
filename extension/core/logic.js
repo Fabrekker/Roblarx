@@ -361,7 +361,7 @@
     // ---------- Keeping your data safe ----------
     // The part of the saved data that's really yours: settings and your order for every account. Not the lists and
     // counters that Roblarx can load again by itself.
-    L.yourData = all => Object.fromEntries(Object.entries(all || {}).filter(([k]) => k === "settings" || k === "dataVersion" || k.startsWith("order:")));
+    L.yourData = all => Object.fromEntries(Object.entries(all || {}).filter(([k]) => k === "settings" || k === "dataVersion" || k.startsWith("order:") || k.startsWith("layout:")));
     // Bring the second copy back only when the main data is completely gone (never over anything that's still there).
     L.shouldRestore = (all, copy) => Object.keys(L.yourData(all)).length === 0 && !!copy && copy.app === "Roblarx" && !!copy.data
         && typeof copy.data === "object" && Object.keys(L.yourData(copy.data)).length > 0;

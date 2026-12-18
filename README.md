@@ -3,7 +3,7 @@
 A browser extension that makes the Roblox website better: see what your friends are playing, join them in one click, and give
 the whole site your own colors.
 
-**Version 0.10.0** · Works on Brave, Chrome, Edge, Opera, Opera GX and Vivaldi (not Firefox)
+**Version 0.11.0** · Works on Brave, Chrome, Edge, Opera, Opera GX and Vivaldi (not Firefox)
 
 ## What it does
 - **Your connections, your order.** Drag friends anywhere on your home page, or pin them (also from your Connections page). Online status updates live.
@@ -19,7 +19,7 @@ the whole site your own colors.
 - Every tool has its own on/off switch.
 
 ## Install (Windows, only once)
-1. Download **[InstallRoblarx.exe](../../releases/latest/download/InstallRoblarx.exe)** and open it. If Windows says it doesn't know the app:
+1. Download **[Roblarx.exe](../../releases/latest/download/Roblarx.exe)** and open it. If Windows says it doesn't know the app:
    More info > Run anyway.
 2. Click **Install**.
 3. Follow the 3 short steps it shows to add it to your browser. Leave **Developer mode** on, or the browser turns Roblarx off.

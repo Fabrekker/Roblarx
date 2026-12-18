@@ -26,6 +26,21 @@ static class Helper
 
     // ---------- The login: locked with Windows' encryption (DPAPI, this Windows user only) ----------
     public static bool HasLogin { get { return File.Exists(P("login.bin")); } }
+
+    // ---------- The helper's own settings (helper menu), kept in prefs.json so they stay through updates ----------
+    // speed: "fast" (2 s) / "normal" (5 s) / "saver" (30 s); notify, tray, openHelper: on unless turned off
+    static Dictionary<string, object> Prefs() { try { return Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(P("prefs.json"))) ?? new Dictionary<string, object>(); } catch { return new Dictionary<string, object>(); } }
+    public static bool Pref(string key, bool fallback) { object v; return Prefs().TryGetValue(key, out v) && v is bool ? (bool)v : fallback; }
+    public static string Speed { get { object v; var s = Prefs().TryGetValue("speed", out v) ? Convert.ToString(v) : ""; return s == "fast" || s == "saver" ? s : "normal"; } }
+    public static void SetPref(string key, object value)
+    {
+        var p = Prefs(); p[key] = value; Directory.CreateDirectory(Dir);
+        File.WriteAllText(P("prefs.json"), Json.Serialize(p));
+    }
+    // Never on a perfect clock: each wait is at least 65% of the chosen speed, then a random moment up to 135% (2 s = 1.3 to 2.7 s)
+    static readonly Random Dice = new Random();
+    static int Jitter(int ms) { lock (Dice) return (int)(ms * (0.65 + 0.7 * Dice.NextDouble())); }
+    static int Wait { get { var s = Speed; return Jitter(s == "fast" ? 2000 : s == "saver" ? 30000 : 5000); } }
     static string Login()
     {
         try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(P("login.bin")), Salt, DataProtectionScope.CurrentUser)); } catch { return null; }
@@ -35,6 +50,8 @@ static class Helper
         Directory.CreateDirectory(Dir);
         File.WriteAllBytes(P("login.bin"), ProtectedData.Protect(Encoding.UTF8.GetBytes(cookie), Salt, DataProtectionScope.CurrentUser));
     }
+    // Log out: the login (and whose it is) are forgotten; the helper stays on and waits until someone logs in again
+    public static void LogOut() { ForgetLogin(); Status(false, "logged out"); Note("logged out"); }
     public static void ForgetLogin() { foreach (var f in new[] { "login.bin", "account.txt" }) try { File.Delete(P(f)); } catch { } }
     // Whose login it is ("Display name (@username)"), so people can see it's the account they meant
     public static string Account { get { try { return File.ReadAllText(P("account.txt")).Trim(); } catch { return ""; } } }
@@ -177,23 +194,23 @@ static class Helper
     public static void Run(Action<string[]> notify, Func<bool> stopping)
     {
         Directory.CreateDirectory(Dir);
-        long lastAll = 0;
+        long nextAll = 0;
         while (!stopping())
         {
             var cfg = Config();
             if (cfg != null && HasLogin && !BrowserOn() && !paused) // the browser open = Roblarx does it all; the helper stands by
             {
-                var picked = Ids(cfg, "picked"); bool all = Now() - lastAll > 120000;
+                var picked = Ids(cfg, "picked"); bool all = Now() > nextAll;
                 var ids = all ? Ids(cfg, "friends") : picked;
-                if (all) lastAll = Now();
+                if (all) nextAll = Now() + Jitter(120000); // everyone: about every 2 minutes (1.3 to 2.7)
                 if (ids.Count > 0)
                 {
                     var before = new Dictionary<string, string>(last);
                     var ch = Check(ids);
-                    if (ch != null && On(cfg, "notify", false)) foreach (var n in News(ch, cfg, before)) notify(n); // only if "Outside of Roblox" is on in Roblarx
+                    if (ch != null && Pref("notify", true)) foreach (var n in News(ch, cfg, before)) notify(n); // "Windows notifications" in the helper menu
                 }
             }
-            for (int i = 0; i < 50 && !stopping(); i++) Thread.Sleep(100); // every 5 s
+            for (int i = 0, n = Wait / 100; i < n && !stopping(); i++) Thread.Sleep(100); // check speed from the helper menu (2 s / 5 s / 30 s)
         }
     }
 

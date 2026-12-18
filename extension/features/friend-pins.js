@@ -31,6 +31,7 @@
         async function saveOrder(order, calm) { st.order = order; redraw(!calm); await R.store.set(orderKey(), order); }
         // The bell: get notifications about this person (the same list as Settings > Notifications)
         const alertsKey = () => `alerts:${st.me.id}`, bellOn = () => R.settings.of("alerts").enabled !== false;
+        const cardBellOn = () => bellOn() && R.settings.of("friendPins").cardBells !== false; // Website > Live status on Connections > Bells
         const toggleBell = id => { id = String(id); st.alerts = st.alerts.includes(id) ? st.alerts.filter(x => x !== id) : st.alerts.concat(id); redraw(); R.store.set(alertsKey(), st.alerts); };
         const togglePin = (id, calm) => saveOrder(st.order.includes(String(id)) ? L.unpin(st.order, id) : L.pin(st.order, id), calm);
 
@@ -395,6 +396,7 @@
                 line.classList.toggle("roblarx-cardstatus", on);
                 line.dataset.kind = kind;
             }
+            const bellFor = id => R.theme.apply(el("button", { type: "button", class: "roblarx-cardpin roblarx-cardbell", "data-id": id, onclick: e => { e.preventDefault(); e.stopPropagation(); toggleBell(id); } }));
             const addButtons = () => {
                 const word = cfg().pinStyle === "word";
                 for (const card of document.querySelectorAll(".roblarx-card")) liveStatus(card, card.dataset.roblarxId);
@@ -403,11 +405,15 @@
                     if (!card || card.dataset.roblarxId || card.closest(".roblarx-card")) continue;
                     card.classList.add("roblarx-card"); card.dataset.roblarxId = id;
                     liveStatus(card, id);
-                    if (bellOn()) card.append(R.theme.apply(el("button", { type: "button", class: "roblarx-cardpin roblarx-cardbell", "data-id": id, onclick: e => { e.preventDefault(); e.stopPropagation(); toggleBell(id); } })));
+                    if (cardBellOn()) card.append(bellFor(id));
                     if (cfg().pinButtons !== false) card.append(R.theme.apply(el("button", { type: "button", class: "roblarx-cardpin", "data-id": id, onclick: e => { e.preventDefault(); e.stopPropagation(); togglePin(id); } })));
                 }
                 if (cfg().pinButtons === false) document.querySelectorAll(".roblarx-cardpin").forEach(b => b.remove());
-                if (!bellOn()) document.querySelectorAll(".roblarx-cardbell").forEach(b => b.remove());
+                if (!cardBellOn()) document.querySelectorAll(".roblarx-cardbell").forEach(b => b.remove());
+                else for (const card of document.querySelectorAll(".roblarx-card")) if (!card.querySelector(".roblarx-cardbell")) { // switched back on: put them back, left of the pin
+                    const pin = card.querySelector(".roblarx-cardpin"), bell = bellFor(card.dataset.roblarxId);
+                    if (pin) pin.before(bell); else card.append(bell);
+                }
                 for (const b of document.querySelectorAll(".roblarx-cardbell")) {
                     const on = st.alerts.includes(b.dataset.id);
                     b.classList.toggle("is-on", on); b.title = on ? "Notifications on (click to stop)" : "Notify me when they get on";

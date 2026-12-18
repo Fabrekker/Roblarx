@@ -28,8 +28,13 @@ static class Core
 
     static string DefaultFolder()
     {
-        string here = Path.GetDirectoryName(Me);
-        return File.Exists(Path.Combine(here, "extension", "manifest.json")) ? here : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Roblarx");
+        // The folder the app sits in, if Roblarx is there. Opened through a shortcut folder (a junction, like Desktop\Projects\...)?
+        // Then the real Roblarx folder, so nothing gets saved under the shortcut's path.
+        string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Roblarx"), here = Path.GetDirectoryName(Me);
+        if (!File.Exists(Path.Combine(here, "extension", "manifest.json"))) return home;
+        for (var d = new DirectoryInfo(here); d != null; d = d.Parent)
+            if ((d.Attributes & FileAttributes.ReparsePoint) != 0) return File.Exists(Path.Combine(home, "extension", "manifest.json")) ? home : here;
+        return here;
     }
 
     static Dictionary<string, object> Json(string text) { return new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(text); }
@@ -154,7 +159,7 @@ static class Core
     static void PutAppInPlace(AppRelease a)
     {
         Version want = a.Version; string print = a.Print;
-        var exe = Get(Site + "/" + Repo + "/releases/download/app-" + want + "/InstallRoblarx.exe", 8 << 20);
+        var exe = Get(Site + "/" + Repo + "/releases/download/app-" + want + "/" + AppName, 8 << 20); // the download is Roblarx.exe
         using (var h = SHA256.Create()) if (BitConverter.ToString(h.ComputeHash(exe)).Replace("-", "").ToLowerInvariant() != print) throw new Exception("the new app doesn't match its fingerprint");
         string app = Path.Combine(Folder, AppName), fresh = app + ".new", old = Path.Combine(Folder, OldApp);
         File.WriteAllBytes(fresh, exe);

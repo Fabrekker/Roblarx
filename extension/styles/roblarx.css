@@ -203,3 +203,21 @@
 .roblarx-alert-pic.is-small { width: 26px; height: 26px; font-size: 12px; box-shadow: none; }
 .roblarx-alert-what { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .roblarx-alert-when { flex: none; color: var(--rx-muted); font-size: 12.5px; }
+
+/* ---------- Home layout ---------- */
+.roblarx-layout { display: flex !important; flex-direction: column; }
+.roblarx-layout > [data-roblarx-hidden] { display: none !important; }
+.roblarx-layoutbtn { flex: none; height: 30px; padding: 0 12px; margin-right: 8px; border-radius: 8px; border: 1px solid var(--rx-border, #3c3f48); background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.roblarx-layoutbtn:hover { background: var(--rx-hover, rgba(255,255,255,.06)); }
+.roblarx-editing > .roblarx-sec { position: relative; max-height: 168px; overflow: hidden; outline: 2px dashed var(--rx-accent, #5b7dff); outline-offset: 4px; border-radius: 10px; margin-bottom: 18px !important; padding-top: 34px; }
+.roblarx-editing > .roblarx-sec[data-roblarx-hidden] { display: block !important; opacity: .4; }
+.roblarx-editing > .roblarx-sec.is-dragging { opacity: .5; }
+.roblarx-sectools { position: absolute; top: 0; left: 0; right: 0; height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 6px; z-index: 5; background: var(--rx-panel, #24262a); border-radius: 8px; font-size: 13px; }
+.roblarx-secgrip { width: 22px; height: 22px; cursor: grab; border-radius: 6px; background: radial-gradient(circle, var(--rx-accent, #5b7dff) 1.6px, transparent 1.8px) 0 0 / 7px 7px; opacity: .9; }
+.roblarx-secgrip:active { cursor: grabbing; }
+.roblarx-secname { font-weight: 700; margin-right: auto; }
+.roblarx-secbtn { min-width: 30px; height: 24px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--rx-border, #3c3f48); background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.roblarx-secbtn:hover { background: var(--rx-hover, rgba(255,255,255,.08)); }
+.roblarx-dropline { position: fixed; height: 3px; border-radius: 2px; background: var(--rx-accent, #5b7dff); z-index: 99999; pointer-events: none; }
+.roblarx-layoutbar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 99998; display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 12px; background: var(--rx-panel, #24262a); border: 1px solid var(--rx-border, #3c3f48); box-shadow: 0 8px 24px rgba(0,0,0,.35); font-size: 13px; }
+.roblarx-layoutsay { color: var(--soft, #a9acb4); margin-right: 4px; }

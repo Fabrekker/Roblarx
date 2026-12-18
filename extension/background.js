@@ -109,7 +109,7 @@ if (chrome.notifications) chrome.notifications.onClicked.addListener(id => {
 let helperTried = 0;
 async function helperSync() {
     const known = (await get("helper")) || {};
-    if (!known.present && Date.now() - helperTried < 10 * 60_000) return; // not installed: look again every 10 minutes
+    if (!known.present && Date.now() - helperTried < 55_000) return; // not set up: look again every minute, so turning the helper on shows up right away
     helperTried = Date.now();
     const me = await get("me"); if (!me || !chrome.runtime.sendNativeMessage) return;
     const s = (await get("settings")) || {}, al = { ...globalThis.RoblarxDefaults().alerts, ...(s.alerts || {}) };
@@ -166,7 +166,7 @@ function fastLoop() {
     if (fast) return;
     const tick = async () => {
         const go = await watchPicked();
-        fast = go ? setTimeout(tick, 5_000) : null;
+        fast = go ? setTimeout(tick, 3_250 + Math.random() * 3_500) : null; // about every 5 s, never on a perfect clock (at least 65%: 3.25 to 6.75 s)
     };
     fast = setTimeout(tick, 1000);
 }

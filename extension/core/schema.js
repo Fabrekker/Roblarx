@@ -56,8 +56,14 @@
             {
                 id: "cards", tab: "website", label: "Live status on Connections", hint: "Who's on and what they play, updated live",
                 group: "friendPins", toggle: "liveCards", default: true,
-                settings: [{ key: "cardRings", type: "toggle", label: "Status circles around pictures", hint: "In your own colors (pick them in Look)", default: true }],
+                settings: [{ key: "cardRings", type: "toggle", label: "Status circles around pictures", hint: "In your own colors (pick them in Look)", default: true },
+                    { key: "cardBells", type: "toggle", label: "Notification bells", hint: "The bell on each card, to get notified about that person", default: true }],
             },
+            { id: "ads", tab: "website", label: "Hide ads", hint: "The big banner on Home, sponsored games and other ad spots", group: "general", toggle: "noAds", default: true,
+                settings: [{ key: "keepSponsored", type: "toggle", label: "Keep sponsored games", hint: "Small sponsored game tiles stay; the big banner and other ads still go", default: false }],
+                info: ["Hides Roblox's ads: the big banner at the top of Home, the promo picture in the side menu, and sponsored games (marked \"Ad\" or \"Sponsored\") on Home and in search.", "Want the small sponsored game tiles back? Turn on \"Keep sponsored games\": the big ads still go.", "It only hides them on your screen. Nothing is sent to Roblox, Roblox's own code is left alone and nothing on your account changes. The games around a hidden one move up to fill the spot.", "Turn it off and they all come back right away."] },
+            { id: "layout", tab: "website", label: "Home layout", hint: "Rearrange or hide Home sections: \"Customize layout\" on your Home", group: "general", toggle: "homeLayout", default: true,
+                info: ["On your Home, click \"Customize layout\" next to Search connections. Drag a section by its handle, or use the arrows, and Hide what you don't want.", "Click Done and Home looks like Roblox again, just in your order. It's saved and used every time.", "Off = Roblox's own order, nothing hidden (your layout stays saved for next time)."] },
             { id: "site", tab: "website", label: "Theme the whole website", hint: "Your theme colors Roblox too (pick one in Look)", group: "general", toggle: "site", default: true },
             {
                 id: "alerts", tab: "settings", label: "Notifications", hint: "When people you pick join a game or get on",

@@ -66,13 +66,15 @@ class Win : Window
         var bar = new DockPanel { Height = 44, Background = Brushes.Transparent, LastChildFill = true };
         bar.MouseLeftButtonDown += (o, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
         var close = Cross(); close.Click += (o, e) => Close(); DockPanel.SetDock(close, Dock.Right); bar.Children.Add(close);
+        backSlot = new Border { Margin = new Thickness(14, 0, -8, 0), VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(backSlot, Dock.Left); bar.Children.Add(backSlot);
         bar.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(18, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { Img(Art.R(false), 24), T("Roblarx", 13, true, Quiet, new Thickness(8, 0, 0, 0)) } });
         var inside = new DockPanel(); DockPanel.SetDock(bar, Dock.Top); inside.Children.Add(bar); inside.Children.Add(body);
         // the same look as the Roblarx popup: a rounded frame on a darker edge
         Content = new Border { Margin = new Thickness(14), CornerRadius = new CornerRadius(20), Background = Edge, Padding = new Thickness(7), Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 3, Opacity = .5 },
             Child = new Border { CornerRadius = new CornerRadius(14), Background = Page, BorderBrush = Line, BorderThickness = new Thickness(1), Child = inside } };
         bool here = false; try { here = Core.IsSetUp(); } catch { }
-        if (here) Manage(); else Welcome();
+        // "Start with the helper menu open" (on by default): straight to the helper menu when the helper is on
+        if (here && Tray.Enabled && Helper.HasLogin && Helper.Pref("openHelper", true)) HelperScreen(); else if (here) Manage(); else Welcome();
     }
 
     // ---------- Pieces ----------
@@ -99,7 +101,8 @@ class Win : Window
     }
     static Border Box(UIElement child, Thickness margin) { return new Border { Background = Card, BorderBrush = Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 11, 14, 11), Margin = margin, Child = child }; }
     bool tall; // the helper's screen has more to say
-    void Show(UIElement screen) { Height = tall ? 600 : 470; tall = false; body.Children.Clear(); body.Children.Add(screen); screen.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))); }
+    Border backSlot; // "← Main menu", top left, on the helper menu
+    void Show(UIElement screen) { if (backSlot != null) backSlot.Child = null; Height = tall ? 600 : 470; tall = false; body.Children.Clear(); body.Children.Add(screen); screen.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))); }
     static void Pop(FrameworkElement e, double from, int ms, double turn)
     {
         var s = new ScaleTransform(1, 1); var r = new RotateTransform(0); e.RenderTransformOrigin = new Point(.5, .5); e.RenderTransform = new TransformGroup { Children = { s, r } };
@@ -279,6 +282,16 @@ class Win : Window
         var t = new ControlTemplate(typeof(ToggleButton)) { VisualTree = face }; var on = new Trigger { Property = ToggleButton.IsCheckedProperty, Value = true };
         on.Setters.Add(new Setter(Border.BackgroundProperty, Blue, "f")); on.Setters.Add(new Setter(Border.BorderBrushProperty, Blue, "f")); on.Setters.Add(new Setter(VisibilityProperty, Visibility.Visible, "m")); t.Triggers.Add(on); return t;
     }
+    static ControlTemplate SegLook(bool first, bool last) // one part of a side-by-side choice
+    {
+        var face = new FrameworkElementFactory(typeof(Border)); face.Name = "f"; face.SetValue(Border.BackgroundProperty, Brushes.Transparent); face.SetValue(Border.BorderBrushProperty, Line);
+        face.SetValue(Border.BorderThicknessProperty, new Thickness(first ? 1 : 0, 1, 1, 1)); face.SetValue(Border.CornerRadiusProperty, new CornerRadius(first ? 8 : 0, last ? 8 : 0, last ? 8 : 0, first ? 8 : 0)); face.SetValue(Border.PaddingProperty, new Thickness(10, 5, 10, 6));
+        var cp = new FrameworkElementFactory(typeof(ContentPresenter)); cp.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center); face.AppendChild(cp);
+        var t = new ControlTemplate(typeof(ToggleButton)) { VisualTree = face };
+        var on = new Trigger { Property = ToggleButton.IsCheckedProperty, Value = true }; on.Setters.Add(new Setter(Border.BackgroundProperty, Blue, "f")); on.Setters.Add(new Setter(Border.BorderBrushProperty, Blue, "f")); t.Triggers.Add(on);
+        var over = new MultiTrigger(); over.Conditions.Add(new Condition(IsMouseOverProperty, true)); over.Conditions.Add(new Condition(ToggleButton.IsCheckedProperty, false)); over.Setters.Add(new Setter(Border.BackgroundProperty, C("#33363f"), "f")); t.Triggers.Add(over);
+        return t;
+    }
     static ControlTemplate SwitchLook()
     {
         var face = new FrameworkElementFactory(typeof(Border)); face.Name = "f"; face.SetValue(WidthProperty, 42.0); face.SetValue(HeightProperty, 24.0); face.SetValue(Border.CornerRadiusProperty, new CornerRadius(12)); face.SetValue(Border.BackgroundProperty, C("#5a5d66"));
@@ -293,11 +306,42 @@ class Win : Window
         string who = shotAccount ?? Helper.Account;
         if (shotAccount != null || (Tray.Enabled && Helper.HasLogin))
         {
-            Show(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(50, 0, 50, 30), Children = {
-                T("The helper is on", 22, true, Ink, new Thickness(0, 0, 0, 6), TextAlignment.Center),
-                T(who == "" ? "Signed in" : "Signed in as " + who, 15, true, C("#8fb0ff"), new Thickness(0, 0, 0, 8), TextAlignment.Center),
-                T("It keeps your stats and notifications going while the browser is closed (the PC has to be on). Look for the Roblarx icon in the tray by the clock.", 14, false, Quiet, new Thickness(0, 0, 0, 18), TextAlignment.Center),
-                new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Children = { Btn("Turn it off", false, () => { Tray.TurnOff(); Manage(); }), new Border { Width = 8 }, Btn("Change login", false, () => { Helper.ForgetLogin(); HelperScreen(); }), new Border { Width = 8 }, Btn("Back", true, Manage) } } } });
+            tall = true;
+            var list = new StackPanel();
+            Action<string, string, UIElement> row = (title, sub, right) =>
+            {
+                var d = new DockPanel { Margin = new Thickness(0, list.Children.Count == 0 ? 0 : 0, 0, 0) };
+                if (list.Children.Count > 0) list.Children.Add(new Border { Height = 1, Background = C("#33363f"), Margin = new Thickness(0, 9, 0, 9) });
+                DockPanel.SetDock(right, Dock.Right); d.Children.Add(right);
+                d.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), Children = { T(title, 14, true, Ink, new Thickness(0)), T(sub, 12.5, false, Quiet, new Thickness(0, 1, 0, 0)) } });
+                list.Children.Add(d);
+            };
+            Func<bool, Action<bool>, ToggleButton> sw = (now, go) => { var t = new ToggleButton { IsChecked = now, Template = SwitchLook(), Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center }; t.Click += (o, e) => { try { go(t.IsChecked == true); } catch { } }; return t; };
+            // Check speed: three choices side by side
+            var seg = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var segs = new List<ToggleButton>();
+            foreach (var pick in new[] { new[] { "fast", "Fastest · ~2 s" }, new[] { "normal", "Normal · ~5 s" }, new[] { "saver", "Saver · ~30 s" } })
+            {
+                var b = new ToggleButton { Content = pick[1], Tag = pick[0], IsChecked = Helper.Speed == pick[0], Template = SegLook(segs.Count == 0, pick[0] == "saver"), Cursor = Cursors.Hand, Foreground = Ink, FontSize = 12.5, FontWeight = FontWeights.SemiBold };
+                b.Click += (o, e) => { Helper.SetPref("speed", (string)b.Tag); foreach (var x in segs) x.IsChecked = x == b; };
+                segs.Add(b); seg.Children.Add(b);
+            }
+            TextBlock speedTip; var speedInfo = InfoDot(new[] { "How often the helper checks the people you picked for notifications (everyone else: about every 2 minutes).", "The timing is never on a perfect clock: each check waits at least 65% of the speed you pick, then a random moment up to 135% (so ~2 s = 1.3 to 2.7 s).", "Fastest is as quick as Roblox safely allows. Truly instant would need Roblox's private live connection, which Roblarx never uses: it only looks things up.", "Saver checks less often and uses even less of your PC and internet." }, out speedTip);
+            var speedTitle = new StackPanel { Orientation = Orientation.Horizontal, Children = { T("Check speed", 14, true, Ink, new Thickness(0)), speedInfo } };
+            var speedRow = new DockPanel(); DockPanel.SetDock(seg, Dock.Right); speedRow.Children.Add(seg);
+            speedRow.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), Children = { speedTitle, T("How often it checks the people you picked", 12.5, false, Quiet, new Thickness(0, 1, 0, 0)) } });
+            list.Children.Add(speedRow);
+            row("Windows notifications", "When people you picked join a game or get on", sw(Helper.Pref("notify", true), v => Helper.SetPref("notify", v)));
+            row("Start with Windows", "Keeps working after you restart your PC", sw(shotAccount != null || Tray.StartsWithWindows, v => Tray.StartsWithWindows = v));
+            row("Icon by the clock", "Off = it still runs, just hidden", sw(Helper.Pref("tray", true), v => Helper.SetPref("tray", v)));
+            row("Start with the helper menu open", "Off = the app opens on the main menu", sw(Helper.Pref("openHelper", true), v => Helper.SetPref("openHelper", v)));
+            Show(new StackPanel { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(36, 4, 36, 20), Children = {
+                T("The helper is on", 22, true, Ink, new Thickness(0, 0, 0, 4), TextAlignment.Center),
+                T(who == "" ? "Signed in" : "Signed in as " + who, 15, true, C("#8fb0ff"), new Thickness(0, 0, 0, 10), TextAlignment.Center),
+                new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 16), Children = { Btn("Turn it off", false, () => { Tray.TurnOff(); Manage(); }), new Border { Width = 8 }, Btn("Change login", false, () => { Helper.ForgetLogin(); HelperScreen(); }), new Border { Width = 8 }, Btn("Log out", false, () => { Helper.LogOut(); HelperScreen(); }) } },
+                T("Helper settings", 13, true, Quiet, new Thickness(2, 0, 0, 6)),
+                Box(list, new Thickness(0)) } });
+            backSlot.Child = Btn("← Main menu", false, Manage);
             return;
         }
         tall = true;
@@ -305,7 +349,7 @@ class Win : Window
             Child = new StackPanel { Children = { T("Read this first", 13.5, true, C("#ffd27a"), new Thickness(0, 0, 0, 3)),
                 T("The helper needs your Roblox login to check while the browser is closed. Your login is the key to your account, so being skeptical is smart. Here it's 100% encrypted on this PC with Windows' own encryption, never saved as plain text, only opens for your Windows account, and is only ever sent to Roblox. Roblarx is open source: anyone can read what the helper does on its GitHub page. The honest part: no program can protect your login if your PC already has a virus. Roblox may sign it out now and then; you'd paste it again. Turn the helper off any time and it forgets the login.", 12.5, false, C("#f3e3c3"), new Thickness(0)) } } };
         var box = new PasswordBox { Height = 34, Padding = new Thickness(8, 6, 8, 6), Background = C("#121215"), Foreground = Ink, BorderBrush = Line, CaretBrush = Ink, FontSize = 13 };
-        var ok = new CheckBox { Content = T("I understand, turn the helper on", 13, false, Ink, new Thickness(4, 0, 0, 0)), Foreground = Ink, Margin = new Thickness(0, 8, 0, 0) };
+        var ok = new CheckBox { Content = T("I understand. Turn the helper on.", 13, false, Ink, new Thickness(4, 0, 0, 0)), Foreground = Ink, Margin = new Thickness(0, 8, 0, 0) };
         var said = T("", 12.5, false, C("#ff8a80"), new Thickness(0, 6, 0, 0));
         Show(new StackPanel { Margin = new Thickness(26, 0, 26, 0), Children = {
             T("Helper (optional)", 20, true, Ink, new Thickness(0, 0, 0, 2)), T("Stats and notifications while the browser is closed, using far less memory than keeping the browser open.", 13, false, Quiet, new Thickness(0, 0, 0, 10)),
