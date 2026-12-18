@@ -29,7 +29,8 @@
         },
         async save() {
             try {
-                const data = L.yourData(await chrome.storage.local.get(null));
+                const keys = chrome.storage.local.getKeys ? Object.keys(L.yourData(Object.fromEntries((await chrome.storage.local.getKeys()).map(k => [k, 1])))) : null; // just these, not the whole log
+                const data = L.yourData(await chrome.storage.local.get(keys));
                 if (Object.keys(data).length) localStorage.setItem(COPY_KEY, JSON.stringify({ app: "Roblarx", savedAt: Date.now(), data }));
             } catch (e) { log("couldn't save the second copy", e); }
         },
@@ -183,7 +184,7 @@
     const liveSubs = new Set();
     R.live = { on(fn) { liveSubs.add(fn); return () => liveSubs.delete(fn); } };
     window.addEventListener("message", e => {
-        if (e.source !== window || !e.data || e.data.source !== "roblarx-tap") return;
+        if (R.leaving || e.source !== window || !e.data || e.data.source !== "roblarx-tap") return;
         for (const n of L.parseRealtime(e.data.data)) {
             R.stats.sawKind(n.ns);
             for (const fn of liveSubs) { try { fn(n); } catch (err) { log("live handler failed", err); } }
@@ -202,6 +203,9 @@
         for (const k of kids.flat()) if (k != null && k !== false) e.append(k);
         return e;
     };
+    // Is this one of our own pieces on the page? (Roblox's own boxes can carry a roblarx- class too, so these are named one by one)
+    const OURS = ".roblarx-row, .roblarx-panel, .roblarx-gamecard, .roblarx-toast, .roblarx-alerts, .roblarx-sectools, .roblarx-layoutbar, .roblarx-layoutbtn, .roblarx-dropline, .roblarx-cardpin, .roblarx-cardring";
+    R.isOurs = n => !!(n && n.closest && n.closest(OURS));
     R.waitFor = (find, timeoutMs = 20_000) => new Promise(resolve => {
         const hit = find();
         if (hit) return resolve(hit);

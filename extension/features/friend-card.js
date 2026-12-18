@@ -43,13 +43,13 @@
         function draw() {
             const d = id && get(id);
             if (!d || !tileOf(id)) return hide();
-            const p = d.presence, name = d.friend.displayName || d.friend.name || "Unknown";
+            const p = d.presence || {}, name = d.friend.displayName || d.friend.name || "Unknown";
             const kind = L.presenceKind(p), uni = kind === "game" && p.universeId ? String(p.universeId) : "";
             const g = uni && games[uni];
             const played = kind === "game" ? L.playText(d.play, Date.now()) : "";
             const before = d.play && d.play.last, seen = kind === "offline" && d.play && d.play.o;
             const was = kind !== "game" && before && Date.now() - before.end < 7 * 86_400_000 ? before : null; // their last session, up to a week back
-            const now = JSON.stringify([id, p, g || 0, played, d.also, was, seen, d.lastWith]);
+            const now = JSON.stringify([id, p, d.play && d.play.sub, g || 0, played, d.also, was, seen, d.lastWith]);
             if (now === sig && !card.hidden) return place(!!uni); // nothing new: leave it alone
             sig = now;
             const people = list => el("div", { class: "roblarx-gc-people" },
@@ -77,17 +77,19 @@
             };
             const row = (label, value) => el("div", { class: `roblarx-gc-row ${typeof value === "string" || value.classList.contains("roblarx-gc-gamewrap") ? "" : "is-people"}` }, el("span", { class: "roblarx-gc-label", text: label }), typeof value === "string" ? el("span", { class: "roblarx-gc-time", text: value }) : value);
             const facts = g ? [["Genre", g.genre], ["Updated", L.agoText(g.updated, Date.now())]].filter(x => x[1]) : [];
+            const sub = L.inSubPlace(p) ? L.subText({ sub: (d.play && d.play.pp === String(p.placeId) && d.play.sub) || p.sub || "..." }) : "";
             const liked = g ? L.likedText(g.up, g.down) : "";
             const canJoin = L.canJoin(p);
-            // The game (picture + name): opens its page on the Servers tab, where they are playing. Never joins: only Join does
-            const place = (g && g.place) || p.rootPlaceId || p.placeId || "", servers = place ? `https://www.roblox.com/games/${place}#!/game-instances` : "";
-            const toGame = child => servers ? el("a", { class: "roblarx-gc-gamelink", href: servers, title: "Open the game's servers (doesn't join)" }, child) : child;
+            // The game (picture + name): opens the game's own page (About). Never joins: only Join does
+            const gamePlace = (g && g.place) || p.rootPlaceId || p.placeId || "", gamePage = gamePlace ? `https://www.roblox.com/games/${gamePlace}` : "";
+            const toGame = child => gamePage ? el("a", { class: "roblarx-gc-gamelink", href: gamePage, title: "Open the game's page" }, child) : child;
             card.replaceChildren(...[
                 uni ? toGame(el("div", { class: "roblarx-gc-img" }, g && g.image ? el("img", { src: g.image, alt: "" }) : null)) : null,
                 el("div", { class: "roblarx-gc-body" },
                     uni || (kind === "game" && p.lastLocation)
                         ? [
                             toGame(el("div", { class: "roblarx-gc-title", text: (g && g.name) || p.lastLocation || "In game" })),
+                            sub ? el("div", { class: "roblarx-gc-sub", text: sub }) : null,
                             g && g.by ? el("div", { class: "roblarx-gc-by", text: `By ${g.by}` }) : null,
                             g && g.about ? el("p", { class: "roblarx-gc-about", text: g.about }) : null,
                             g ? el("div", { class: "roblarx-gc-counts" },

@@ -14,7 +14,8 @@ fs.writeFileSync(path.join(tmp, "Build.cs"), `using System.Reflection;
 static class Build { public const string Repo = "${repo}", Key = "${key}", AppVersion = "${version}", ExtensionId = "fodiogmoifkkibmfgncojodknnpfobdo"; }`);
 try {
     execFileSync(`${net}/csc.exe`, ["/nologo", "/target:winexe", "/optimize+", "/debug-", "/platform:anycpu", `/out:${out}`, `/win32icon:${path.join(tmp, "icon.ico")}`, `/win32manifest:${path.join(__dirname, "app.manifest")}`,
-        ...["PresentationFramework", "PresentationCore", "WindowsBase"].map(d => `/r:${net}/WPF/${d}.dll`), ...["System.Xaml", "System.Web.Extensions", "System.IO.Compression", "System.Core", "System.Security", "System.Windows.Forms", "System.Drawing"].map(d => `/r:${net}/${d}.dll`),
+        ...["PresentationFramework", "PresentationCore", "WindowsBase"].map(d => `/r:${net}/WPF/${d}.dll`), ...["System.Xaml", "System.Web.Extensions", "System.IO.Compression", "System.Core", "System.Security", "System.Windows.Forms", "System.Drawing", "System.Management", "System.Runtime", "System.Runtime.InteropServices.WindowsRuntime"].map(d => `/r:${net}/${d}.dll`),
+        ...["Windows.UI", "Windows.Data", "Windows.Foundation"].map(d => `/r:${process.env.windir || "C:/Windows"}/System32/WinMetadata/${d}.winmd`), // Windows' own notifications
         path.join(__dirname, "Core.cs"), path.join(__dirname, "App.cs"), path.join(__dirname, "Helper.cs"), path.join(__dirname, "Tray.cs"), path.join(tmp, "Build.cs")], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     console.log(`built ${path.basename(out)} ${version}, ${Math.round(fs.statSync(out).size / 1024)} KB`);
 } catch (e) { console.log(String(e.stdout || e.message).split(/\r?\n/).filter(l => /error/.test(l)).map(l => l.replace(/^.*[\\/]/, "")).slice(0, 12).join("\n")); process.exitCode = 1; }

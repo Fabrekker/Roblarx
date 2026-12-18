@@ -181,11 +181,17 @@
             const box = R.theme.apply(el("div", { class: "roblarx-row" }));
             if (theirs) theirs.before(box);
             else (document.querySelector("#HomeContainer, main, #content") || document.body).prepend(box);
-            const moreHref = matchPage(box, theirs);
+            // After an update: the old version's row stays in view (a still picture) until this one has people in it
+            let still = document.querySelector(".roblarx-holding");
+            if (still) { box.style.display = "none"; setTimeout(() => show(), 6000); }
+            const show = () => { if (!still) return; const t = still.querySelector(".roblarx-track"), at = t ? t.scrollLeft : 0; box.style.display = ""; still.remove(); still = null; track.scrollLeft = at; };
+            const hidden = theirs && theirs.classList.contains("roblarx-hide"); if (hidden) theirs.classList.remove("roblarx-hide"); // measured, then hidden again before anything is drawn
+            const moreHref = matchPage(box, theirs); if (hidden) theirs.classList.add("roblarx-hide");
             repaint = () => { if (box.isConnected) matchPage(box, theirs); };
 
             const count = el("span");
             const search = el("input", { class: "roblarx-find", type: "search", placeholder: "Search connections", "aria-label": "Search connections", autocomplete: "off" });
+            if (still) search.value = still.querySelector(".roblarx-find")?.getAttribute("value") || "";
             const track = el("div", { class: "roblarx-track" });
             box.append(
                 el("div", { class: "roblarx-head" }, el("a", { class: "roblarx-title", href: moreHref }, count, el("span", { class: "roblarx-arrow", "aria-hidden": "true" })), search),
@@ -239,6 +245,7 @@
                 if (!want.length) want.push(none);
                 for (const [id, t] of tiles) if (!here.has(id)) t.node.remove();
                 place(want);
+                if (still && st.friends.length) show();
                 if (cfg().gameCard === false) card.hide(); else card.refresh();
                 if (theirs && st.friends.length && !theirs.classList.contains("roblarx-hide")) theirs.classList.add("roblarx-hide");
             };
@@ -269,39 +276,70 @@
             track.addEventListener("pointerleave", card.leave);
             track.addEventListener("focusout", () => { if (!inside) card.leave(); }); // with the mouse on the row, the mouse decides
             track.addEventListener("scroll", () => { if (card.isOpen()) card.hide(); }, { passive: true });
-            // Dragging: everyone's spot is measured once when you pick someone up, not on every move
-            let others = [], mids = [], mark = null, dropAt = 0;
+            // Dragging: our own, not the browser's built-in one (that only updates now and then, so it felt slow and uneven).
+            // Everyone's spot is measured once when you pick someone up; after that a picture of them follows the mouse on
+            // every screen frame, and the row scrolls smoothly by itself near its ends.
+            let mark = null;
             const showMark = (node, cls) => {
                 if (mark && (mark.node !== node || mark.cls !== cls)) { mark.node.classList.remove(mark.cls); mark = null; }
                 if (node && !mark) { node.classList.add(cls); mark = { node, cls }; }
             };
-            const findSpot = e => { dropAt = L.dropIndex(mids, e.clientX - track.getBoundingClientRect().left + track.scrollLeft); };
-            track.addEventListener("dragstart", e => {
+            const LIFT_PX = 6, EDGE_PX = 80, FASTEST = 1.5; // px before it's a drag; how close to an end it scrolls; px per ms
+            track.addEventListener("dragstart", e => e.preventDefault());
+            track.addEventListener("pointerdown", e => {
                 const t = e.target.closest?.(".roblarx-tile");
-                if (!t || search.value.trim()) return;
-                card.hide();
-                dragId = t.dataset.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", dragId);
-                const zero = track.getBoundingClientRect().left - track.scrollLeft;
-                others = shown.filter(f => f.id !== dragId).map(f => tiles.get(f.id).node);
-                mids = others.map(n => { const r = n.getBoundingClientRect(); return r.left + r.width / 2 - zero; });
-                requestAnimationFrame(() => { if (dragId) t.classList.add("is-dragging"); }); // after the browser took its picture of them
-            });
-            track.addEventListener("dragover", e => {
-                if (!dragId) return;
-                e.preventDefault();
-                findSpot(e);
-                if (dropAt < others.length) showMark(others[dropAt], "roblarx-drop-before"); else showMark(others.at(-1), "roblarx-drop-after");
-            });
-            track.addEventListener("dragleave", e => { if (!track.contains(e.relatedTarget)) showMark(null); });
-            const endDrag = () => { showMark(null); if (dragId) tiles.get(dragId)?.node.classList.remove("is-dragging"); dragId = null; inside = false; };
-            track.addEventListener("dragend", () => { if (!dragId) return; endDrag(); redraw(); });
-            track.addEventListener("drop", e => {
-                if (!dragId) return;
-                e.preventDefault();
-                findSpot(e);
-                const id = dragId, ids = shown.map(f => f.id);
-                endDrag();
-                saveOrder(L.moveTo(ids, st.order, id, dropAt));
+                if (!t || e.button !== 0 || e.pointerType === "touch" || dragId || search.value.trim() || e.target.closest("button")) return;
+                const x0 = e.clientX, y0 = e.clientY;
+                let x = x0, y = y0, frame = 0, last = 0, ghost, from, area, others, mids, at = 0, over = false;
+                const lift = () => {
+                    card.hide();
+                    dragId = t.dataset.id;
+                    area = track.getBoundingClientRect();
+                    const zero = area.left - track.scrollLeft;
+                    others = shown.filter(f => f.id !== dragId).map(f => tiles.get(f.id).node);
+                    mids = others.map(n => { const r = n.getBoundingClientRect(); return r.left + r.width / 2 - zero; });
+                    const spot = t.getBoundingClientRect();
+                    ghost = t.cloneNode(true); ghost.classList.remove("is-open"); ghost.classList.add("roblarx-ghost"); ghost.removeAttribute("data-id"); ghost.setAttribute("aria-hidden", "true");
+                    box.append(ghost);
+                    const g = ghost.getBoundingClientRect(); from = { x: spot.left - g.left, y: spot.top - g.top };
+                    t.classList.add("is-dragging"); track.classList.add("is-grabbing");
+                    try { track.setPointerCapture(e.pointerId); } catch { /* the button was let go already */ }
+                    last = performance.now(); step(last);
+                };
+                const step = now => {
+                    const gap = Math.min(50, now - last); last = now;
+                    over = y > area.top - 60 && y < area.bottom + 60;
+                    const near = x < area.left + EDGE_PX ? (x - area.left - EDGE_PX) / EDGE_PX : x > area.right - EDGE_PX ? (x - area.right + EDGE_PX) / EDGE_PX : 0;
+                    if (over && near) track.scrollLeft += Math.max(-1, Math.min(1, near)) * FASTEST * gap;
+                    ghost.style.transform = `translate3d(${from.x + x - x0}px, ${from.y + y - y0}px, 0)`;
+                    at = L.dropIndex(mids, x - area.left + track.scrollLeft);
+                    if (!over || !others.length) showMark(null); else if (at < others.length) showMark(others[at], "roblarx-drop-before"); else showMark(others.at(-1), "roblarx-drop-after");
+                    frame = requestAnimationFrame(step);
+                };
+                const move = ev => {
+                    if (ev.pointerId !== e.pointerId) return;
+                    x = ev.clientX; y = ev.clientY;
+                    if (!dragId && Math.hypot(x - x0, y - y0) >= LIFT_PX) lift();
+                };
+                const end = drop => {
+                    cancelAnimationFrame(frame);
+                    for (const [n, f] of [["pointermove", move], ["pointerup", up], ["pointercancel", stop], ["blur", stop]]) removeEventListener(n, f, true);
+                    removeEventListener("keydown", key, true); removeEventListener("wheel", wheel, true); document.removeEventListener("selectstart", noSelect, true);
+                    if (!dragId) return; // just a click
+                    const id = dragId, ids = shown.map(f => f.id);
+                    if (over) at = L.dropIndex(mids, x - area.left + track.scrollLeft);
+                    showMark(null); ghost.remove(); t.classList.remove("is-dragging"); track.classList.remove("is-grabbing");
+                    dragId = null; inside = false;
+                    const noClick = ev => { ev.preventDefault(); ev.stopPropagation(); }; // letting go isn't a click on their profile
+                    addEventListener("click", noClick, { capture: true, once: true }); setTimeout(() => removeEventListener("click", noClick, true), 0);
+                    if (drop && over) saveOrder(L.moveTo(ids, st.order, id, at)); else redraw();
+                };
+                const up = ev => { if (ev.pointerId !== e.pointerId) return; x = ev.clientX; y = ev.clientY; if (dragId) over = y > area.top - 60 && y < area.bottom + 60; end(true); };
+                const stop = () => end(false), noSelect = ev => ev.preventDefault();
+                const key = ev => { if (ev.key === "Escape" && dragId) { ev.preventDefault(); ev.stopPropagation(); end(false); } };
+                const wheel = ev => { if (dragId) track.scrollLeft += ev.deltaY || ev.deltaX; }; // the mouse wheel moves the row while you hold someone
+                for (const [n, f] of [["pointermove", move], ["pointerup", up], ["pointercancel", stop], ["blur", stop]]) addEventListener(n, f, true);
+                addEventListener("keydown", key, true); addEventListener("wheel", wheel, { capture: true, passive: true }); document.addEventListener("selectstart", noSelect, true);
             });
 
             function tile(f, arranged, canDrag) {
@@ -314,7 +352,6 @@
                 if (!t) tiles.set(f.id, t = { node: el("div", { "data-id": f.id }) });
                 t.sig = sig;
                 t.node.className = `roblarx-tile is-${kind}${t.node.classList.contains("is-open") ? " is-open" : ""}`;
-                t.node.draggable = canDrag;
                 const look = [name, f.name, head, arranged, noCard, word, !!status, belled, bells].join("\n");
                 if (t.look === look) { if (status) t.node.querySelector(".roblarx-status").textContent = status; return t.node; }
                 t.look = look;
@@ -339,13 +376,14 @@
                 return t.node;
             }
 
-            unmountHome = () => { unmountHome = null; redraw = refreshCard = repaint = () => { }; card.destroy(); box.remove(); theirs?.classList.remove("roblarx-hide"); };
+            unmountHome = () => { unmountHome = null; redraw = refreshCard = repaint = () => { }; card.destroy(); box.remove(); if (!R.leaving) theirs?.classList.remove("roblarx-hide"); };
             redraw();
         }
 
         // Roblox's own Connections row: a short heading "Connections (N)" / "Friends (N)" and the block around it
         // with profile links. Only hidden once ours shows, and only if it's clearly just that row.
         function findTheirRow() {
+            const known = document.querySelector(".roblarx-hide"); if (known) return Promise.resolve(known); // found and hidden by the version before an update
             return R.waitFor(() => {
                 const heads = [...document.querySelectorAll("h1, h2, h3, span, div, a")].filter(e =>
                     e.childElementCount <= 1 && HEADING.test((e.textContent || "").trim()));

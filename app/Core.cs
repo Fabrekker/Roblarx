@@ -84,6 +84,9 @@ static class Core
         if (AppAutoUpdates && string.Equals(Me, Path.Combine(Folder, AppName), StringComparison.OrdinalIgnoreCase))
             try { appDone = UpdateApp(zip); } catch (Exception e) { appDone = false; Note("Couldn't update the app: " + e.Message); }
         var files = Unpack(zip);
+        // "manifest.full.json" = the same version with updates that need no refresh ("scripting"). Launchers before 1.4.9 don't
+        // know it and use the plain one
+        byte[] full; if (files.TryGetValue(FullManifest, out full)) { files.Remove(FullManifest); if (Text(Json(Encoding.UTF8.GetString(full).TrimStart('\uFEFF')), "version") == Text(Json(Encoding.UTF8.GetString(files["manifest.json"]).TrimStart('\uFEFF')), "version")) files["manifest.json"] = full; }
         step(1);
         var version = Check(files);
         bool newer = have == null || version > have;
@@ -105,19 +108,9 @@ static class Core
     }
 
     // ---------- The app updates itself too: quietly, no window, no pop-up, no tray icon ----------
-    public const string OldApp = "Roblarx.old.exe";
-    // Only when it's not in use: the app window closed, and the helper either off or standing by (browser open). Waiting more than a
-    // day for that: the helper restarts anyway (its icon blinks for a second, nothing is missed: it remembers where it left off).
-    static bool InUse()
-    {
-        string app = Path.Combine(Folder, AppName);
-        bool window = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(AppName)).Any(p => { try { return p.Id != Process.GetCurrentProcess().Id && p.MainWindowHandle != IntPtr.Zero && string.Equals(p.MainModule.FileName, app, StringComparison.OrdinalIgnoreCase); } catch { return false; } });
-        if (window) return true;
-        if (!Tray.Running || Helper.BrowserOn()) return false;
-        string since = Path.Combine(Folder, "app-waiting.txt"); long t;
-        if (!File.Exists(since) || !long.TryParse(File.ReadAllText(since), out t)) { File.WriteAllText(since, DateTime.UtcNow.Ticks.ToString()); return true; }
-        return DateTime.UtcNow - new DateTime(t, DateTimeKind.Utc) < TimeSpan.FromDays(1);
-    }
+    public const string OldApp = "Roblarx.old.exe"; const string FullManifest = "manifest.full.json";
+    // It can go in at any time: the new helper takes the old one's place in a blink, and an open window switches over by itself
+    // the moment nobody is using it (App.cs, SwitchOver)
     // "Automatic launcher updates": off unless the person turns it on (it only matters for the helper). Kept in a file, so it stays
     // through launcher updates and reinstalls.
     public static bool AppAutoUpdates
@@ -134,12 +127,11 @@ static class Core
         return NewerApp(Get(Zip + "/" + Repo + "/zip/" + found.Groups[1].Value, 30 << 20));
     }
     // "Install": the person asked for it, so it happens now; the window opens again from the new launcher
-    public static void InstallApp(AppRelease a) { PutAppInPlace(a); Tray.Restart(); }
+    public static void InstallApp(AppRelease a) { PutAppInPlace(a); Tray.Restart(true); }
     static bool UpdateApp(byte[] zip)
     {
         var a = NewerApp(zip);
         if (a == null) return true; // nothing newer
-        if (InUse()) return false; // try again at the next check
         PutAppInPlace(a); Tray.Restart(); // the helper, if it's on, switches to the new app
         return true;
     }
@@ -194,7 +186,7 @@ static class Core
         if (!files.ContainsKey("manifest.json")) throw new Exception("there is no extension in it");
         var m = Json(Encoding.UTF8.GetString(files["manifest.json"]).TrimStart('﻿'));
         if (Text(m, "key") != Build.Key || Text(m, "name") != "Roblarx") throw new Exception("that isn't Roblarx");
-        if (Strings(m, "permissions").Any(p => p != "storage" && p != "alarms" && p != "notifications" && p != "nativeMessaging") || Strings(m, "optional_permissions").Any(p => p != "background") || m.ContainsKey("optional_host_permissions")) throw new Exception("it asks for more permissions");
+        if (Strings(m, "permissions").Any(p => p != "storage" && p != "alarms" && p != "notifications" && p != "nativeMessaging" && p != "scripting") || Strings(m, "optional_permissions").Any(p => p != "background") || m.ContainsKey("optional_host_permissions")) throw new Exception("it asks for more permissions");
         if (Strings(m, "host_permissions").Any(p => p != "https://*.roblox.com/*")) throw new Exception("it asks for other websites");
         object cs; m.TryGetValue("content_scripts", out cs);
         foreach (var c in ((IEnumerable)(cs ?? new object[0])).Cast<Dictionary<string, object>>())

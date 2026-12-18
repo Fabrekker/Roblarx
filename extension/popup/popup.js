@@ -109,13 +109,22 @@
             control.value = String(settings[group][s.key]);
             control.addEventListener("change", () => { settings[group][s.key] = typeof s.default === "number" ? Number(control.value) : control.value; save(); });
         } else if (s.type === "number") { // a number you type (e.g. days; 0 can mean "forever")
-            control = el("span", { class: "numbox" }, el("input", { type: "number", min: s.min ?? 0, max: s.max ?? 9999, value: settings[group][s.key] ?? s.default, "aria-label": s.label, onchange: e => { const v = Math.max(s.min ?? 0, Math.min(s.max ?? 9999, Math.round(Number(e.target.value) || 0))); e.target.value = v; settings[group][s.key] = v; save(); } }), s.unit ? el("span", { text: s.unit }) : null);
+            control = el("span", { class: "numbox" }, el("input", { type: "number", min: s.min ?? 0, max: s.max ?? 9999, value: settings[group][s.key] ?? s.default, "aria-label": s.label, onchange: e => { const v = Math.max(s.min ?? 0, Math.min(s.max ?? 9999, Math.round(Number(e.target.value) || 0))); e.target.value = v; settings[group][s.key] = v; save(); const row = e.target.closest(".set"), hint = row && row.querySelector(".hint, small"); if (hint) saidSaved(hint, s.unit === "days" ? savedDays(v) : "✓ Saved"); } }), s.unit ? el("span", { text: s.unit }) : null);
         } else if (s.type === "action") { // a button that saves something once (e.g. Reset Home layout)
             control = el("button", { class: "btn small", type: "button", text: s.button, "aria-label": s.label, onclick: async () => { await chrome.storage.local.set(s.store); control.textContent = s.done; setTimeout(() => control.textContent = s.button, 1800); } });
         } else control = toggle(group, s.key, s.label);
         return el("div", { class: "set" }, el("label", { class: "name", for: control.id || null }, words(s.label, s.hint)), control);
     }
     const subTop = (title, extra) => el("div", { class: "top sub" }, el("button", { class: "back", type: "button", "aria-label": "Back", onclick: () => go("") }), el("h1", { text: title }), extra || null);
+
+    // "It went through": the small text next to a box turns into a green "Saved" for a few seconds, then back
+    const savedTimers = new WeakMap();
+    function saidSaved(note, text) {
+        if (note.dataset.was === undefined) note.dataset.was = note.textContent;
+        note.textContent = text; note.classList.add("is-saved"); note.setAttribute("role", "status");
+        clearTimeout(savedTimers.get(note)); savedTimers.set(note, setTimeout(() => { note.textContent = note.dataset.was; note.classList.remove("is-saved"); }, 4000));
+    }
+    const savedDays = n => (n ? `✓ Saved: ${n} ${n === 1 ? "day" : "days"}` : "✓ Saved: forever");
 
     // ---------- Tabs (it reopens on the last one you used) ----------
     const ui = (await store.get("ui")) || {};
@@ -175,45 +184,73 @@
         const me = await store.get("me"), id = me && me.id;
         const all = (id && (await store.get(`activity:${id}`))) || [], cache = (id && (await store.get(`friends:${id}`))) || { list: [] };
         const names = new Map(cache.list.map(f => [String(f.id), f.displayName || f.name || "Someone"]));
-        const ui2 = (await store.get("ui")) || {}; let hours = ui2.activityHours || 24, everyone = ui2.activityEveryone === true, gamesOnly = ui2.activityGamesOnly === true;
-        const saveUi = () => store.set("ui", { ...ui2, tab, activityHours: hours, activityEveryone: everyone, activityGamesOnly: gamesOnly });
+        const ui2 = (await store.get("ui")) || {}; let everyone = ui2.activityEveryone === true, gamesOnly = ui2.activityGamesOnly === true;
+        const saveUi = () => store.set("ui", { ...ui2, tab, activityEveryone: everyone, activityGamesOnly: gamesOnly });
         const belled = new Set(((id && (await store.get(`alerts:${id}`))) || []).map(String));
-        const list = el("div", { class: "actlist" });
-        const fill = () => {
-            const from = Date.now() - hours * 3_600_000, items = all.filter(e => e.t >= from && (everyone || belled.has(String(e.id))) && (!gamesOnly || e.kind === "game")).sort((a, b) => b.t - a.t); // newest first; your bell people unless "Everyone"
-            if (!items.length) return list.replaceChildren(el("p", { class: "say small", text: everyone ? "Nothing yet. What your friends do shows up here (also what the Helper saw while the browser was closed)." : "Nothing from your bell people yet. Put the bell on someone to see them here, or switch to Everyone." }));
-            let day = ""; const rows = [];
-            for (const e of items) {
-                const d = new Date(e.t), today = new Date().toDateString(), y = new Date(Date.now() - 86_400_000).toDateString();
-                const head = `${d.toDateString() === today ? "Today" : d.toDateString() === y ? "Yesterday" : d.toLocaleDateString("en-US", { weekday: "long" })}, ${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
-                if (head !== day) { day = head; rows.push(el("div", { class: "actday", text: head })); }
-                const name = names.get(e.id) || "Someone", withName = e.with ? names.get(e.with) || "" : "", text = L.activityText(e, name, withName);
-                const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-                let words = [text.slice(name.length)];
-                if (e.kind === "game" && e.game && text.endsWith(e.game)) { // the game: hover for details, click to open its page
-                    const info = L.activityDetails(e, all, Date.now());
-                    const pic = el("span", { class: "actpic" }), roblox = el("span", { class: "actroblox" });
-                    const tip = el("span", { class: "acttip", role: "tooltip" }, pic, el("b", { text: e.game }), roblox, el("span", { text: info.played }), el("span", { text: `Started ${time}` }), withName ? el("span", { text: `With ${withName}` }) : null, info.link ? el("span", { class: "actlink", text: "Click to open the game page" }) : null);
-                    const g = el(info.link ? "a" : "span", { class: "actgame", ...(info.link ? { href: info.link, target: "_blank", rel: "noopener" } : {}) }, e.game, tip);
-                    // floats above the list (never cut off), below the game name, or above it near the bottom; stays inside the popup
-                    let asked = false;
-                    g.addEventListener("mouseenter", () => {
-                        if (!asked && e.k) { asked = true; gameInfo(e.k).then(x => { if (!x) return; if (x.image) pic.replaceChildren(el("img", { src: x.image, alt: "" })); roblox.textContent = x.about; }); }
-                    });
-                    const place = () => { const r = g.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight; const W = document.documentElement.clientWidth; tip.style.left = `${Math.max(8, Math.min(r.left, W - w - 8))}px`; tip.style.top = `${r.bottom + h + 8 > innerHeight ? Math.max(8, r.top - h - 4) : r.bottom + 4}px`; };
-                    g.addEventListener("mouseenter", () => { g.classList.add("is-open"); place(); });
-                    pic.addEventListener("load", place, true); // the picture arrived: it got taller, keep it inside the popup
-                    g.addEventListener("mouseleave", () => g.classList.remove("is-open"));
-                    words = [text.slice(name.length, text.length - e.game.length), g];
-                }
-                rows.push(el("div", { class: "actrow" }, el("span", { class: "acttime", text: time }), el("span", {}, el("b", { text: name }), ...words), e.bell ? el("span", { class: "actbell", "aria-label": "notified", text: "🔔" }) : null));
+        // The log can hold thousands of entries. To stay fast: everything that needs the whole log is worked out once, only the
+        // rows you can see (and a bit more as you scroll) are made, and there's one hover card that's filled when it opens.
+        const sorted = all.slice().sort((a, b) => b.t - a.t), nextAt = new Map(), later = {};
+        for (const e of sorted) { nextAt.set(e, later[e.id] || 0); later[e.id] = e.t; } // when each entry's person did their next thing
+        const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }), weekday = new Intl.DateTimeFormat("en-US", { weekday: "long" }), monthDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+        const list = el("div", { class: "actlist" }), tip = el("div", { class: "acttip", role: "tooltip", hidden: true }), STEP = 60;
+        let items = [], made = 0, day = "", open = null, over = new WeakMap();
+        const row = e => {
+            const d = new Date(e.t), name = names.get(e.id) || "Someone", withName = e.with ? names.get(e.with) || "" : "", text = L.activityText(e, name, withName), time = clock.format(d), sub = L.subText(e);
+            let words = [text.slice(name.length)];
+            if (e.kind === "game" && e.game && text.endsWith(e.game)) { // the game: hover for details, click to open its page
+                const link = e.pl ? `https://www.roblox.com/games/${e.pl}` : "", g = el(link ? "a" : "span", { class: "actgame", ...(link ? { href: link, target: "_blank", rel: "noopener" } : {}) }, e.game);
+                over.set(g, { e, time, withName, sub });
+                words = [text.slice(name.length, text.length - e.game.length), g];
             }
-            list.replaceChildren(...rows);
+            return el("div", { class: "actrow" }, el("span", { class: "acttime", text: time }), el("span", {}, el("b", { text: name }), ...words, sub ? el("small", { class: "actsubplace", text: sub }) : null), e.bell ? el("span", { class: "actbell", "aria-label": "notified", text: "🔔" }) : null);
         };
-        const seg = el("div", { class: "seg" }, [[24, "24h"], [72, "3 days"], [168, "Week"]].map(([h, label]) => {
-            const b = el("button", { type: "button", class: h === hours ? "on" : "", text: label, onclick: () => { hours = h; saveUi(); seg.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); fill(); } });
-            return b;
-        }));
+        const more = () => {
+            const today = new Date().toDateString(), yesterday = new Date(Date.now() - 86_400_000).toDateString(), rows = [];
+            for (const e of items.slice(made, made += STEP)) {
+                const d = new Date(e.t), key = d.toDateString();
+                if (key !== day) { day = key; rows.push(el("div", { class: "actday", text: `${key === today ? "Today" : key === yesterday ? "Yesterday" : weekday.format(d)}, ${monthDay.format(d)}` })); }
+                rows.push(row(e));
+            }
+            list.append(...rows);
+        };
+        const fill = () => {
+            const days = settings.general.keepDays ?? 3, from = days > 0 ? Date.now() - days * 86_400_000 : 0; // 0 = indefinite
+            shut(); made = 0; day = ""; over = new WeakMap(); list.scrollTop = 0; list.replaceChildren();
+            items = sorted.filter(e => e.t >= from && (everyone || belled.has(String(e.id))) && (!gamesOnly || e.kind === "game")); // newest first; your bell people unless "Everyone"
+            if (!items.length) return list.append(el("p", { class: "say small", text: everyone ? "Nothing yet. Everyone is written down from the moment you pick this (with Bell, only your bell people are)." : "Nothing from your bell people yet. Put the bell on someone to see them here, or switch to Everyone." }));
+            more();
+        };
+        // The hover card floats above the list (never cut off): below the game's name, or above it near the bottom
+        const place = () => {
+            if (!open || !open.isConnected) return shut();
+            const r = open.getClientRects()[0] || open.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, W = document.documentElement.clientWidth;
+            tip.style.left = `${Math.max(8, Math.min(r.left, W - w - 8))}px`; tip.style.top = `${r.bottom + h + 8 > innerHeight ? Math.max(8, r.top - h - 4) : r.bottom + 4}px`;
+        };
+        const shut = () => { open = null; tip.hidden = true; };
+        const show = g => {
+            const o = over.get(g); if (!o || open === g) return;
+            open = g;
+            const { e, time, withName, sub } = o, info = L.activityDetails(e, nextAt.get(e), Date.now()), pic = el("span", { class: "actpic" }), about = el("span", { class: "actroblox" });
+            tip.replaceChildren(...[pic, el("b", { text: e.game }), sub ? el("span", { class: "actsubplace", text: sub }) : null, about, el("span", { text: info.played }), el("span", { text: `Started ${time}` }), withName ? el("span", { text: `With ${withName}` }) : null, info.link ? el("span", { class: "actlink", text: "Click to open the game page" }) : null].filter(Boolean));
+            tip.hidden = false; place();
+            if (e.k) gameInfo(e.k).then(x => {
+                if (!x || open !== g) return;
+                about.textContent = x.about;
+                if (x.image) { const img = el("img", { alt: "" }); img.addEventListener("load", place); img.src = x.image; pic.replaceChildren(img); } // it got taller: keep it inside the popup
+                place();
+            });
+        };
+        list.addEventListener("mouseover", ev => { const g = ev.target.closest(".actgame"); if (g) show(g); else shut(); });
+        list.addEventListener("focusin", ev => { const g = ev.target.closest(".actgame"); if (g) show(g); });
+        list.addEventListener("focusout", shut); list.addEventListener("mouseleave", shut);
+        list.addEventListener("scroll", () => { shut(); if (made < items.length && list.scrollTop + list.clientHeight > list.scrollHeight - 300) more(); }, { passive: true });
+        // "Delete data after N days", the same setting as in Settings > Activity log settings (and in the helper)
+        const note = el("small", { text: "0 = indefinite" });
+        const keep = el("label", { class: "actdays" }, "Delete data after", el("span", { class: "numbox" }, el("input", { type: "number", min: 0, max: 3650, value: settings.general.keepDays ?? 3, "aria-label": "Delete data after this many days (0 = indefinite)", onchange: async e => {
+            const days = Math.max(0, Math.min(3650, Math.round(Number(e.target.value) || 0))); e.target.value = days; settings.general.keepDays = days; save(); fill(); saidSaved(note, savedDays(days));
+            if (id && days) { const cut = Date.now() - days * 86_400_000, now = (await store.get(`activity:${id}`)) || []; if (now.some(x => x.t < cut)) await store.set(`activity:${id}`, now.filter(x => x.t >= cut)); }
+        } }), el("span", { text: "days" })), note);
+        keep.addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); });
         const who = el("div", { class: "seg" }, [[false, "🔔 Bell"], [true, "Everyone"]].map(([all2, label]) => {
             const b = el("button", { type: "button", class: all2 === everyone ? "on" : "", text: label, onclick: () => { everyone = all2; saveUi(); who.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); fill(); } });
             return b;
@@ -221,7 +258,7 @@
         // "Games only": just people joining games (no online / offline / left)
         const games = el("label", { class: "actgames" }, el("input", { type: "checkbox", checked: gamesOnly, onchange: e => { gamesOnly = e.target.checked; saveUi(); fill(); } }), "Games only");
         fill();
-        return [el("div", { class: "acthead" }, who, seg), el("div", { class: "actsub" }, games), card(list)];
+        return [el("div", { class: "acthead" }, who, games), keep, card(list), tip];
     }
 
     function lookPart() {
@@ -337,7 +374,15 @@
             said.textContent = r ? (r.ok ? `Sent: ${r.title.replace(/^Test: /, "")}` : r.why) : "Couldn't send it. Try again in a moment."; said.className = `testsaid ${r && r.ok ? "is-ok" : "is-bad"}`;
         } });
         const testRow = card(el("div", { class: "set" }, el("label", { class: "name" }, "Test it", el("small", { text: "A real check on one of your bell people, shown as a notification" })), testBtn), said);
-        return [testRow, ...(await alertPeopleRest())];
+        // Who shows the Windows notifications: your browser (normal), or always the helper. The same switch as in the helper menu
+        const h = (await store.get("helper")) || {}, hint = el("small", { text: h.present ? "Off = your browser sends them while it's open. On = always the helper" : "Needs the Helper (Settings > Helper program). Without it your browser sends them" });
+        const box = el("input", { type: "checkbox", class: "switch", checked: !!(h.present && h.notifies), disabled: !h.present, "aria-label": "Let the helper send Windows notifications", onchange: async () => {
+            const want = box.checked, r = await chrome.runtime.sendNativeMessage("com.roblarx.helper", { type: "prefs", overrideBrowser: want }).catch(() => null);
+            if (!r || typeof r.notifies !== "boolean") { box.checked = !want; saidSaved(hint, "Couldn't reach the helper. Update it, or open Roblarx once"); return; }
+            box.checked = r.notifies; await store.set("helper", { ...((await store.get("helper")) || {}), notifies: r.notifies }); saidSaved(hint, r.notifies ? "✓ Saved: always the helper" : "✓ Saved: your browser");
+        } });
+        const whoRow = card(el("div", { class: "set" }, el("label", { class: "name" }, "Let the helper send them", hint), box));
+        return [testRow, whoRow, ...(await alertPeopleRest())];
     }
     async function alertPeopleRest() {
         const key = `alerts:${me.id}`, cache = (await store.get(`friends:${me.id}`)) || { list: [] }, heads = cache.heads || {};

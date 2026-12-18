@@ -9,7 +9,7 @@
     const MARK = "data-roblarx-ad";
     const LABEL = /^(sponsored|ad)$/i;
     const gameIds = n => new Set([...n.querySelectorAll('a[href*="/games/"]')].map(a => (a.getAttribute("href").match(/\/games\/(\d+)/) || [])[1]).filter(Boolean));
-    const ours = n => !!(n.closest && n.closest('[class*="roblarx"]'));
+    const ours = n => R.isOurs(n);
     const mark = (n, kind) => { if (n && n !== document.body && n !== document.documentElement && !n.hasAttribute(MARK)) n.setAttribute(MARK, kind); };
     const leaves = root => [root, ...root.querySelectorAll("*")].filter(n => !n.children.length);
     const within = (root, sel) => [...(root.matches && root.matches(sel) ? [root] : []), ...root.querySelectorAll(sel)]; // the new piece itself too
@@ -75,7 +75,7 @@
 
     function start() {
         const cfg = () => R.settings.all.general || {};
-        const style = R.el("style");
+        const style = R.el("style", { "data-roblarx-noads": true });
         // Page rules first: they hide ads the moment Roblox adds them, however and whenever that happens (no flicker).
         // The marks below are the backup for ads these rules can't describe (like a "Sponsored" word on some new kind of tile).
         const css = () => `[${MARK}="big"], [id$="-Abp"], [id*="-Abp-"],
@@ -92,7 +92,7 @@
             const on = cfg().noAds !== false;
             document.documentElement.toggleAttribute("data-roblarx-home", isHome());
             style.textContent = css();
-            if (on && !live) { live = true; document.documentElement.append(style); scan(document.body); watcher.observe(document.body, { childList: true, subtree: true }); }
+            if (on && !live) { live = true; document.documentElement.append(style); for (const s of document.querySelectorAll("style[data-roblarx-noads]")) if (s !== style) s.remove(); /* from before an update */ scan(document.body); watcher.observe(document.body, { childList: true, subtree: true }); }
             else if (!on && live) { live = false; watcher.disconnect(); style.remove(); document.querySelectorAll(`[${MARK}]`).forEach(n => n.removeAttribute(MARK)); }
         };
         apply();
@@ -100,7 +100,7 @@
         let sized = 0; const resized = () => { clearTimeout(sized); sized = setTimeout(() => live && !cfg().keepSponsored && tidy(), 200); };
         addEventListener("resize", resized);
         R.store.watch(ch => { if (ch.settings) R.settings.load().then(apply); });
-        return () => { watcher.disconnect(); clearTimeout(timer); again.forEach(clearTimeout); removeEventListener("resize", resized); style.remove(); document.documentElement.removeAttribute("data-roblarx-home"); live = false; };
+        return () => { watcher.disconnect(); clearTimeout(timer); again.forEach(clearTimeout); removeEventListener("resize", resized); live = false; if (R.leaving) return; /* an update takes over: ads stay hidden meanwhile */ style.remove(); document.documentElement.removeAttribute("data-roblarx-home"); };
     }
 
     R.feature({ id: "noAds", matches: () => true, start });

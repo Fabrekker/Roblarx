@@ -71,9 +71,40 @@ static class Helper
         int kind = Convert.ToInt32(p["userPresenceType"]); object where; string place = p.TryGetValue("lastLocation", out where) ? Convert.ToString(where) : "";
         string what = kind == 2 ? "is in " + (place == "" ? "a game" : place) : kind == 1 ? "is online" : kind == 3 ? "is in Roblox Studio" : "is offline";
         Note("test notification: worked");
-        return new[] { id, "Test: " + name + " " + what, "Roblarx helper · it's getting real info" };
+        Func<string, string> f = k => { object v; return p.TryGetValue(k, out v) && v != null ? Convert.ToString(v) : ""; };
+        string sub = kind == 2 ? SubPlace(f("universeId"), f("placeId"), f("rootPlaceId")) : "";
+        return new[] { id, "Test: " + name + " " + what, "It's getting real info", sub == "" ? "" : "Sub-place: " + sub };
     }
     // A game's picture + short summary for the Activity hover (public lookups only, remembered while the app is open)
+    // Roblox's status only names the main game, but also which of the game's places someone is in. Not the main place = a
+    // sub-place (lobby, AFK world, another map): its name comes from the game's public list of places. "" = the main place
+    const string NoName = "name not public";
+    static Dictionary<string, string> places; static readonly Dictionary<string, long> placesAsked = new Dictionary<string, long>();
+    static string SubPlace(string universe, string place, string root)
+    {
+        if (place == "" || root == "" || place == root || place == "0" || root == "0") return "";
+        lock (placesAsked)
+        {
+            if (places == null) try { places = Json.Deserialize<Dictionary<string, string>>(File.ReadAllText(P("places.json"))) ?? new Dictionary<string, string>(); } catch { places = new Dictionary<string, string>(); }
+            string name; if (places.TryGetValue(place, out name)) return name;
+            long asked; if (universe == "" || universe == "0" || (placesAsked.TryGetValue(universe, out asked) && Now() - asked < 3600000)) return NoName;
+            placesAsked[universe] = Now();
+            try
+            {
+                string cursor = ""; bool found = false;
+                for (int page = 0; page < 3 && !found; page++)
+                {
+                    var r = Json.Deserialize<Dictionary<string, object>>(Ask("https://develop.roblox.com/v1/universes/" + universe + "/places?sortOrder=Asc&limit=100" + (cursor == "" ? "" : "&cursor=" + Uri.EscapeDataString(cursor)), null, null));
+                    foreach (Dictionary<string, object> x in (System.Collections.ArrayList)r["data"]) if (Convert.ToString(x["id"]) == place) { name = Regex.Replace(Convert.ToString(x["name"]), @"\s+", " ").Trim(); if (name.Length > 60) name = name.Substring(0, 60); found = name != ""; }
+                    object next; cursor = r.TryGetValue("nextPageCursor", out next) && next != null ? Convert.ToString(next) : ""; if (cursor == "") break;
+                }
+                if (!found) return NoName;
+                if (places.Count > 1000) places.Clear();
+                places[place] = name; placesAsked.Remove(universe); File.WriteAllText(P("places.json"), Json.Serialize(places)); return name;
+            }
+            catch { return NoName; }
+        }
+    }
     static readonly Dictionary<string, string[]> games = new Dictionary<string, string[]>();
     public static string[] GameInfo(string universe)
     {
@@ -120,7 +151,7 @@ static class Helper
     }
 
     // ---------- Requests: lookups only ----------
-    static readonly Regex[] Get = { new Regex(@"^games\.roblox\.com/v1/games$"), new Regex(@"^thumbnails\.roblox\.com/v1/games/multiget/thumbnails$"), new Regex(@"^users\.roblox\.com/v1/users/authenticated$"), new Regex(@"^friends\.roblox\.com/v1/users/\d+/friends/find$") };
+    static readonly Regex[] Get = { new Regex(@"^develop\.roblox\.com/v1/universes/\d+/places$"), new Regex(@"^games\.roblox\.com/v1/games$"), new Regex(@"^thumbnails\.roblox\.com/v1/games/multiget/thumbnails$"), new Regex(@"^users\.roblox\.com/v1/users/authenticated$"), new Regex(@"^friends\.roblox\.com/v1/users/\d+/friends/find$") };
     static readonly Regex[] Post = { new Regex(@"^presence\.roblox\.com/v1/presence/users$"), new Regex(@"^users\.roblox\.com/v1/users$") };
     static string csrf = ""; static DateTime pauseUntil = DateTime.MinValue; static int slowDowns = 0; // Roblox asked to slow down this many times in a row
     static string Ask(string url, string body, string cookie)
@@ -134,7 +165,7 @@ static class Helper
         {
             var q = (HttpWebRequest)WebRequest.Create(real);
             q.Method = body == null ? "GET" : "POST"; q.Timeout = 20000; q.UserAgent = "Roblarx-helper"; q.Accept = "application/json";
-            q.Headers["Cookie"] = ".ROBLOSECURITY=" + cookie;
+            if (cookie != null) q.Headers["Cookie"] = ".ROBLOSECURITY=" + cookie; // public lookups go without the login
             if (body != null) { q.ContentType = "application/json"; if (csrf != "") q.Headers["x-csrf-token"] = csrf; var b = Encoding.UTF8.GetBytes(body); using (var s = q.GetRequestStream()) s.Write(b, 0, b.Length); }
             try
             {
@@ -182,43 +213,187 @@ static class Helper
         object v; return cfg != null && cfg.TryGetValue(key, out v) && v is System.Collections.IEnumerable ? ((System.Collections.IEnumerable)v).Cast<object>().Select(Convert.ToString).Where(x => Regex.IsMatch(x, @"^\d+$")).ToList() : new List<string>();
     }
     static bool On(Dictionary<string, object> cfg, string key, bool otherwise) { object v; return cfg != null && cfg.TryGetValue(key, out v) && v is bool ? (bool)v : otherwise; }
-    // ---------- Activity (helper menu, right side): what people did, kept 30 days on this PC ----------
+    // ---------- Activity (helper menu, right side): what people did, kept as long as "Delete data after" says ----------
     static void Remember(List<Dictionary<string, object>> changes, Dictionary<string, object> cfg, Dictionary<string, string> before, List<string[]> news)
     {
         try
         {
-            var lines = new List<string>();
+            var lines = new List<string>(); bool everyone = LogsEveryone(cfg); var bells = new HashSet<string>(Ids(cfg, "picked"));
             foreach (var c in changes)
             {
+                if (!everyone && !bells.Contains((string)c["id"])) continue; // only your bell people are written down
                 if ((bool)c["first"]) continue;
+                if ((long)c["afkSince"] > 0) { TakeBack((string)c["id"], false, (long)c["afkSince"]); continue; } // the AFK world made them rejoin: they never really left it
+                if (!(bool)c["hop"] && ((bool)c["quiet"] || (bool)c["moved"])) TakeBack((string)c["id"], (string)c["p"] != "2"); if ((bool)c["quiet"]) continue; // still there: not worth an entry, and the "left" of a moment ago goes
+                if ((bool)c["moved"] && IsAfk(Convert.ToString(c["sub"])) && WentStraightThere((string)c["id"], Convert.ToString(c["k"]), SubText(c))) continue;
                 string id = (string)c["id"], type = (string)c["p"], game = (string)c["n"], was; before.TryGetValue(id, out was); string wasType = (was ?? "").Split('|')[0];
                 string host = type == "2" ? HostOf(id, before, cfg) : null, g = game != "" ? game : "a game";
-                string what = type == "2" ? (host != null ? (wasType == "0" ? "is on, joined " : "joined ") + host + " in " + g : (wasType == "0" ? "is on, playing " : "joined ") + g) : type == "1" ? (wasType == "2" ? "left their game" : "is online") : type == "3" ? "is in Roblox Studio" : "went offline";
+                string what = type == "2" ? ((bool)c["moved"] ? "is now in " + g : host != null ? (wasType == "0" ? "is on, joined " : "joined ") + host + " in " + g : (wasType == "0" ? "is on, playing " : "joined ") + g) : type == "1" ? (wasType == "2" ? "left their game" : "is online") : type == "3" ? "is in Roblox Studio" : "went offline";
                 var bell = news.FirstOrDefault(n => n[0] == id);
                 var row = new Dictionary<string, object> { { "t", Now() }, { "id", id }, { "name", NameOf(cfg, id) }, { "what", what }, { "bell", bell != null } };
-                if (type == "2") { row["game"] = g; row["pl"] = Convert.ToString(c["pl"]); row["k"] = Convert.ToString(c["k"]); if (host != null) row["with"] = host; } // for the hover details in Activity
+                if (type == "2") { row["game"] = g; row["pl"] = Convert.ToString(c["pl"]); row["k"] = Convert.ToString(c["k"]); string place = SubText(c); if (place != "") row["sub"] = place; if (host != null) row["with"] = host; } // for the hover details in Activity
                 lines.Add(Json.Serialize(row));
             }
-            if (lines.Count > 0) File.AppendAllLines(P("activity.jsonl"), lines);
-            // "Delete data after N days" from Roblarx (0 = forever, with a size cap so it can never fill the disk); checked hourly
-            object kd; int days = cfg != null && cfg.TryGetValue("keepDays", out kd) ? Convert.ToInt32(kd) : 7;
-            var fi = new FileInfo(P("activity.jsonl"));
-            if (fi.Exists && (Now() - lastPrune > 3600000 || fi.Length > 20 << 20))
-            {
-                lastPrune = Now(); long cut = days > 0 ? Now() - days * 86400000L : 0;
-                var keep = File.ReadAllLines(P("activity.jsonl")).Where(l => { try { return Convert.ToInt64(Json.Deserialize<Dictionary<string, object>>(l)["t"]) >= cut; } catch { return false; } }).ToList();
-                if (keep.Count > 50000) keep = keep.Skip(keep.Count - 50000).ToList();
-                File.WriteAllLines(P("activity.jsonl"), keep);
-            }
+            if (lines.Count > 0) Locked(() => File.AppendAllLines(P("activity.jsonl"), lines));
         }
         catch { }
     }
-    public static HashSet<string> Belled() { var cfg = Config(); return new HashSet<string>(cfg == null ? new List<string>() : Ids(cfg, "picked")); } // your bell people (from Roblarx)
-    public static List<Dictionary<string, object>> Activity(int hours)
+    // "Everyone" picked, here or in Roblarx's own Activity log? Otherwise only your bell people are written down
+    static bool LogsEveryone(Dictionary<string, object> cfg) { return Pref("activityEveryone", false) || On(cfg, "everyone", false); }
+    static string SubText(Dictionary<string, object> c) { string s = Convert.ToString(c["sub"]); return s != "" ? "Sub-place: " + s : (bool)c["moved"] ? "Main place" : ""; }
+    // Got on and went from the main place straight to the AFK world: their "joined" from a moment ago names it, instead of a second entry
+    static bool WentStraightThere(string id, string universe, string place)
     {
-        var list = new List<Dictionary<string, object>>(); long from = Now() - hours * 3600000L;
-        try { foreach (var l in File.ReadLines(P("activity.jsonl"))) { try { var d = Json.Deserialize<Dictionary<string, object>>(l); if (Convert.ToInt64(d["t"]) >= from) list.Add(d); } catch { } } } catch { }
-        list.Reverse(); return list.Take(400).ToList();
+        bool done = false;
+        Locked(() =>
+        {
+            if (!File.Exists(P("activity.jsonl"))) return; var all = File.ReadAllLines(P("activity.jsonl"));
+            for (int i = all.Length - 1; i >= 0; i--)
+            {
+                Dictionary<string, object> d; try { d = Json.Deserialize<Dictionary<string, object>>(all[i]); } catch { continue; }
+                if (Convert.ToString(d["id"]) != id) continue; object k;
+                if (Now() - Convert.ToInt64(d["t"]) > 180000 || !d.TryGetValue("k", out k) || Convert.ToString(k) != universe || d.ContainsKey("sub")) return;
+                d["sub"] = place; all[i] = Json.Serialize(d); File.WriteAllLines(P("activity.jsonl"), all); done = true; return;
+            }
+        });
+        return done;
+    }
+    // They only dropped out for a moment: the "left their game" / "went offline" from the last 10 minutes is removed again
+    static void TakeBack(string id, bool onlyOffline, long since = 0) // since = everything from then on
+    {
+        Locked(() =>
+        {
+            if (!File.Exists(P("activity.jsonl"))) return;
+            var all = File.ReadAllLines(P("activity.jsonl")).ToList(); bool cut = false;
+            for (int i = all.Count - 1; i >= 0; i--)
+            {
+                Dictionary<string, object> d; try { d = Json.Deserialize<Dictionary<string, object>>(all[i]); } catch { continue; }
+                if (Now() - Convert.ToInt64(d["t"]) > Return) break; if (Convert.ToString(d["id"]) != id) continue;
+                if (since > 0) { if (Convert.ToInt64(d["t"]) >= since) { all.RemoveAt(i); cut = true; } continue; }
+                if (d.ContainsKey("game")) { if (onlyOffline) continue; break; }
+                if (!onlyOffline || Convert.ToString(d["what"]) == "went offline") { all.RemoveAt(i); cut = true; }
+            }
+            if (cut) File.WriteAllLines(P("activity.jsonl"), all);
+        });
+    }
+    // The helper and the link to the browser both write this file: one at a time
+    static void Locked(Action go)
+    {
+        using (var m = new Mutex(false, "Roblarx-activity-" + Tray.Folder()))
+        {
+            bool mine = false; try { try { mine = m.WaitOne(5000); } catch (AbandonedMutexException) { mine = true; } go(); } finally { if (mine) m.ReleaseMutex(); }
+        }
+    }
+    // "Delete data after N days" (0 = indefinite, with a size cap so it can never fill the disk). You can set it here or in
+    // Roblarx: a change made here waits in "keepDaysNew" until Roblarx has taken it over
+    public static int KeepDays
+    {
+        get { double mine = PrefNum("keepDaysNew", -1); object kd; var cfg = Config(); return mine >= 0 ? (int)mine : cfg != null && cfg.TryGetValue("keepDays", out kd) && kd != null ? Convert.ToInt32(kd) : cfg == null ? 3 : 7; } // an older Roblarx that doesn't say: its default was 7
+        set { SetPref("keepDaysNew", Math.Max(0, Math.Min(3650, value))); }
+    }
+    public static void Prune()
+    {
+        try
+        {
+            PruneOnly(); if (Directory.Exists(P("logs"))) WriteLogs(); // the readable copies follow the same "Delete data after"
+        }
+        catch { }
+    }
+    // The log as text files people can read: one per day ("2026-12-18 Friday.txt"), every line with its time. Only these are in
+    // that folder, never the login. Returns the folder.
+    public static string WriteLogs()
+    {
+        string dir = P("logs"); Directory.CreateDirectory(dir);
+        var us = System.Globalization.CultureInfo.GetCultureInfo("en-US"); var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Func<Dictionary<string, object>, DateTime> when = d => new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(Convert.ToDouble(d["t"])).ToLocalTime();
+        Action<string, IEnumerable<string>> write = (name, lines) => { written.Add(name); File.WriteAllText(Path.Combine(dir, name), string.Join("\r\n", lines) + "\r\n", new UTF8Encoding(true)); };
+        foreach (var day in Activity().GroupBy(d => when(d).Date))
+        {
+            var lines = new List<string> { "Roblarx activity log", day.Key.ToString("dddd, MMMM d, yyyy", us), "" };
+            foreach (var d in day.OrderBy(x => Convert.ToInt64(x["t"])))
+            {
+                lines.Add(when(d).ToString("hh:mm:ss tt", us) + "   " + Convert.ToString(d["name"]) + " " + Convert.ToString(d["what"]) + (d.ContainsKey("bell") && (bool)d["bell"] ? "   (bell)" : ""));
+                if (d.ContainsKey("sub")) lines.Add("              " + Convert.ToString(d["sub"]));
+            }
+            write(day.Key.ToString("yyyy-MM-dd dddd", us) + ".txt", lines);
+        }
+        var own = new List<string> { "What the helper itself did (newest last)", "" }; try { own.AddRange(File.ReadLines(P("helper.log")).Reverse().Take(2000).Reverse()); } catch { }
+        write("Helper.txt", own);
+        foreach (var f in Directory.GetFiles(dir, "*.txt")) if (!written.Contains(Path.GetFileName(f))) File.Delete(f); // days that are gone from the log
+        return dir;
+    }
+    static void PruneOnly()
+    {
+        try
+        {
+            if (!File.Exists(P("activity.jsonl"))) return;
+            int days = KeepDays; long cut = days > 0 ? Now() - days * 86400000L : 0;
+            Locked(() =>
+            {
+                var all = File.ReadAllLines(P("activity.jsonl"));
+                var keep = all.Where(l => { try { return Convert.ToInt64(Json.Deserialize<Dictionary<string, object>>(l)["t"]) >= cut; } catch { return false; } }).ToList();
+                if (keep.Count > 50000) keep = keep.Skip(keep.Count - 50000).ToList();
+                if (keep.Count != all.Length) File.WriteAllLines(P("activity.jsonl"), keep);
+            });
+        }
+        catch { }
+    }
+    // What Roblarx saw while the browser was open, so this list has no gaps. The same moment is never listed twice
+    // (Roblarx also has what the helper told it before)
+    // Rows Roblarx took back (someone never really left): gone here too
+    static void Undo(System.Collections.ArrayList list)
+    {
+        var gone = new HashSet<string>(list.OfType<Dictionary<string, object>>().Where(d => d.ContainsKey("id") && d.ContainsKey("t")).Select(d => Convert.ToString(d["id"]) + "|" + Convert.ToInt64(d["t"])));
+        Locked(() =>
+        {
+            if (!File.Exists(P("activity.jsonl"))) return; var all = File.ReadAllLines(P("activity.jsonl"));
+            var keep = all.Where(l => { try { var d = Json.Deserialize<Dictionary<string, object>>(l); return !gone.Contains(Convert.ToString(d["id"]) + "|" + Convert.ToInt64(d["t"])); } catch { return false; } }).ToList();
+            if (keep.Count != all.Length) File.WriteAllLines(P("activity.jsonl"), keep);
+        });
+    }
+    static int TakeActivity(object rows)
+    {
+        var list = rows as System.Collections.ArrayList; if (list == null || list.Count == 0) return 0;
+        Locked(() =>
+        {
+            Func<Dictionary<string, object>, string> key = d => Convert.ToString(d["id"]) + "|" + (d.ContainsKey("game") ? "game " + Convert.ToString(d["game"]) : Convert.ToString(d["what"]));
+            var have = new Dictionary<string, List<long>>();
+            if (File.Exists(P("activity.jsonl"))) foreach (var l in File.ReadLines(P("activity.jsonl"))) try { var d = Json.Deserialize<Dictionary<string, object>>(l); List<long> at; if (!have.TryGetValue(key(d), out at)) have[key(d)] = at = new List<long>(); at.Add(Convert.ToInt64(d["t"])); } catch { }
+            var add = new List<string>(); var cfg = Config(); bool everyone = LogsEveryone(cfg); var bells = new HashSet<string>(Ids(cfg, "picked"));
+            foreach (var o in list)
+            {
+                var d = o as Dictionary<string, object>; if (d == null || !d.ContainsKey("id") || !d.ContainsKey("t") || !d.ContainsKey("what") || !d.ContainsKey("name") || (!everyone && !bells.Contains(Convert.ToString(d["id"])))) continue;
+                long t = Convert.ToInt64(d["t"]); List<long> at; if (!have.TryGetValue(key(d), out at)) have[key(d)] = at = new List<long>();
+                if (at.Any(x => Math.Abs(x - t) < 15000)) continue;
+                at.Add(t); add.Add(Json.Serialize(d));
+            }
+            if (add.Count > 0) File.AppendAllLines(P("activity.jsonl"), add);
+        });
+        return list.Count;
+    }
+    public static HashSet<string> Belled() { var cfg = Config(); return new HashSet<string>(cfg == null ? new List<string>() : Ids(cfg, "picked")); } // your bell people (from Roblarx)
+    static readonly List<Dictionary<string, object>> read = new List<Dictionary<string, object>>(); static long readTo; static string readStart = "", readEnd = ""; static readonly System.Web.Script.Serialization.JavaScriptSerializer Own = new System.Web.Script.Serialization.JavaScriptSerializer();
+    public static DateTime ActivityChanged { get { try { return File.GetLastWriteTimeUtc(P("activity.jsonl")); } catch { return DateTime.MinValue; } } }
+    public static List<Dictionary<string, object>> Activity() // everything kept, newest first
+    {
+        var list = new List<Dictionary<string, object>>(); int days = KeepDays; long from = days > 0 ? Now() - days * 86400000L : 0;
+        lock (read)
+        {
+            try
+            {
+                using (var f = new FileStream(P("activity.jsonl"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    Func<long, string> before = at => { var b = new byte[(int)Math.Min(120, at)]; f.Position = at - b.Length; f.Read(b, 0, b.Length); return Convert.ToBase64String(b); };
+                    if (f.Length < readTo || (readTo > 0 && (before(readTo) != readEnd || before(Math.Min(120, readTo)) != readStart))) { read.Clear(); readTo = 0; } // rewritten (entries deleted): from the top
+                    f.Position = readTo; var fresh = new byte[f.Length - readTo]; int got = 0, n; while (got < fresh.Length && (n = f.Read(fresh, got, fresh.Length - got)) > 0) got += n;
+                    int end = Array.LastIndexOf(fresh, (byte)10, got - 1 < 0 ? 0 : got - 1) + 1; if (got == 0) end = 0; readTo += end; readEnd = before(readTo); readStart = before(Math.Min(120, readTo)); // whole lines only
+                    foreach (var l in Encoding.UTF8.GetString(fresh, 0, end).Split('\n')) { if (l.Trim() == "") continue; try { var d = Own.Deserialize<Dictionary<string, object>>(l); Convert.ToInt64(d["t"]); read.Add(d); } catch { } }
+                }
+            }
+            catch { }
+            list.AddRange(read.Where(d => Convert.ToInt64(d["t"]) >= from));
+        }
+        return list.OrderByDescending(d => Convert.ToInt64(d["t"])).ToList();
     }
     // A friend who was already in the server this person just joined (for "Kai joined Ari in <game>"), or null
     static string HostOf(string id, Dictionary<string, string> before, Dictionary<string, object> cfg)
@@ -242,7 +417,33 @@ static class Helper
     }
     public static long Now() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds; }
     // Is Roblarx (the browser) running right now? Then it does the notifying.
-    public static bool BrowserOn() { try { return Now() - long.Parse(File.ReadAllText(P("active.txt"))) < 150000; } catch { return false; } }
+    // (active.txt: when it last talked to us + which program it is, so closing it is noticed at once, not 2.5 minutes later)
+    public static bool BrowserOn()
+    {
+        try
+        {
+            var p = File.ReadAllText(P("active.txt")).Split('|'); if (Now() - long.Parse(p[0]) >= 150000) return false;
+            if (p.Length < 2) return true;
+            try { using (var b = System.Diagnostics.Process.GetProcessById(int.Parse(p[1]))) return !b.HasExited; } catch (ArgumentException) { return false; } catch { return true; }
+        }
+        catch { return false; }
+    }
+    [System.Runtime.InteropServices.DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr process, int kind, IntPtr[] info, int size, out int used);
+    static string BrowserId() // the program that started this link: the browser (it may go through cmd). "" = couldn't tell
+    {
+        try
+        {
+            var p = System.Diagnostics.Process.GetCurrentProcess();
+            for (int i = 0; i < 4; i++)
+            {
+                var info = new IntPtr[6]; int used; if (NtQueryInformationProcess(p.Handle, 0, info, IntPtr.Size * 6, out used) != 0) return "";
+                p = System.Diagnostics.Process.GetProcessById(info[5].ToInt32());
+                if (p.ProcessName != "cmd" && p.ProcessName != "conhost") return p.Id.ToString();
+            }
+        }
+        catch { }
+        return "";
+    }
 
     // ---------- One check: who's online / in which game; changes go into the log ----------
     static readonly Dictionary<string, string> last = new Dictionary<string, string>(); // id -> "type|universe|server"
@@ -257,9 +458,34 @@ static class Helper
     static void TakeOver(Dictionary<string, object> cfg)
     {
         object at, nw; if (cfg == null || !cfg.TryGetValue("at", out at) || Convert.ToInt64(at) <= nowAt || !cfg.TryGetValue("now", out nw) || !(nw is Dictionary<string, object>)) return;
-        nowAt = Convert.ToInt64(at); Check(new string[0]); // make sure what it saw before is loaded first
-        foreach (var kv in (Dictionary<string, object>)nw) { last[kv.Key] = Convert.ToString(kv.Value); seenAt[kv.Key] = Now(); }
-        try { File.WriteAllText(P("seen.json"), Json.Serialize(last.ToDictionary(kv => kv.Key, kv => new Dictionary<string, object> { { "s", kv.Value }, { "t", seenAt.ContainsKey(kv.Key) ? seenAt[kv.Key] : 0 } }))); } catch { }
+        nowAt = Convert.ToInt64(at); lastCheck = Math.Max(lastCheck, nowAt); // what Roblarx just saw counts as a check: changes right after the browser closes are still announced
+        Check(new string[0]); // make sure what it saw before is loaded first
+        object sb; var subs = cfg.TryGetValue("subs", out sb) ? sb as Dictionary<string, object> : null;
+        foreach (var kv in (Dictionary<string, object>)nw)
+        {
+            long mine; if (seenAt.TryGetValue(kv.Key, out mine) && mine > nowAt) continue; // the helper saw them after the browser did (it restarted later): its own info is newer
+            last[kv.Key] = Convert.ToString(kv.Value); seenAt[kv.Key] = nowAt;
+            object sub; if (subs != null && subs.TryGetValue(kv.Key, out sub)) subNow[kv.Key] = Convert.ToString(sub); else subNow.Remove(kv.Key); // not told which place = not known, so finding out later isn't "moving"
+        }
+        SaveSeen();
+    }
+    // No repeats: another server of the same game, or coming back to it within 10 minutes (AFK worlds do this all day), isn't
+    // "joined" again; a short blip offline isn't "online" again
+    const long Return = 600000;
+    static readonly Dictionary<string, string> leftGame = new Dictionary<string, string>(), leftAfk = new Dictionary<string, string>(), subNow = new Dictionary<string, string>(); // id -> "universe|when they left it|its sub-place", the same for AFK worlds only, id -> the sub-place they're in
+    static bool IsAfk(string sub) { return Regex.IsMatch(sub, "(^|[^a-z])afk", RegexOptions.IgnoreCase); } // AFK worlds make people rejoin again and again
+    static readonly Dictionary<string, long> offAt = new Dictionary<string, long>();
+    static void SaveSeen()
+    {
+        try
+        {
+            File.WriteAllText(P("seen.json"), Json.Serialize(last.ToDictionary(kv => kv.Key, kv =>
+            {
+                var d = new Dictionary<string, object> { { "s", kv.Value }, { "t", seenAt.ContainsKey(kv.Key) ? seenAt[kv.Key] : 0 } }; string v; long o;
+                if (leftGame.TryGetValue(kv.Key, out v)) d["l"] = v; if (leftAfk.TryGetValue(kv.Key, out v)) d["a"] = v; if (subNow.TryGetValue(kv.Key, out v)) d["u"] = v; if (offAt.TryGetValue(kv.Key, out o)) d["o"] = o; return d;
+            })));
+        }
+        catch { }
     }
     public static List<string> Cycle(IEnumerable<string> ids)
     {
@@ -273,7 +499,7 @@ static class Helper
     {
         string cookie = Login();
         if (cookie == null) { Status(false, "no login"); return null; }
-        if (!loaded) { loaded = true; try { var saved = Json.Deserialize<Dictionary<string, Dictionary<string, object>>>(File.ReadAllText(P("seen.json"))); foreach (var kv in saved) { last[kv.Key] = Convert.ToString(kv.Value["s"]); seenAt[kv.Key] = Convert.ToInt64(kv.Value["t"]); } } catch { } } // survives restarts
+        if (!loaded) { loaded = true; try { var saved = Json.Deserialize<Dictionary<string, Dictionary<string, object>>>(File.ReadAllText(P("seen.json"))); foreach (var kv in saved) { last[kv.Key] = Convert.ToString(kv.Value["s"]); seenAt[kv.Key] = Convert.ToInt64(kv.Value["t"]); object x; if (kv.Value.TryGetValue("l", out x)) leftGame[kv.Key] = Convert.ToString(x); if (kv.Value.TryGetValue("a", out x)) leftAfk[kv.Key] = Convert.ToString(x); if (kv.Value.TryGetValue("u", out x)) subNow[kv.Key] = Convert.ToString(x); if (kv.Value.TryGetValue("o", out x)) offAt[kv.Key] = Convert.ToInt64(x); } } catch { } } // survives restarts
         var changed = new List<Dictionary<string, object>>();
         foreach (var part in ids.Distinct().Select((x, i) => new { x, i }).GroupBy(z => z.i / 50).Select(g => g.Select(z => z.x).ToList()))
         {
@@ -289,11 +515,24 @@ static class Helper
                 seenAt.TryGetValue(id, out prev); seenAt[id] = Now();
                 if (last.TryGetValue(id, out was) && was == now) continue;
                 last[id] = now;
-                changed.Add(new Dictionary<string, object> { { "t", Now() }, { "prev", prev }, { "id", id }, { "p", f("userPresenceType") }, { "k", f("universeId") }, { "g", f("gameId") }, { "n", f("lastLocation") }, { "pl", f("rootPlaceId") }, { "first", was == null } });
+                string type = f("userPresenceType"), uni = f("universeId"), sub = type == "2" ? SubPlace(uni, f("placeId"), f("rootPlaceId")) : "", left, wasSub; long off;
+                var old = (was ?? "").Split('|'); string wasType = old[0], wasUni = old.Length > 1 ? old[1] : "";
+                bool knew = subNow.TryGetValue(id, out wasSub); if (!knew) wasSub = sub; subNow[id] = sub;
+                if (wasType == "2" && type != "2") leftGame[id] = wasUni + "|" + Now() + "|" + wasSub;
+                bool hop = wasType == "2" && type == "2" && uni != "" && uni == wasUni, moved = hop && sub != wasSub, back = false, blip = wasType == "0" && offAt.TryGetValue(id, out off) && Now() - off < Return;
+                if (!hop && type == "2" && uni != "" && leftGame.TryGetValue(id, out left)) { var p2 = left.Split(new[] { '|' }, 3); back = wasType != "2" && p2[0] == uni && Now() - long.Parse(p2[1]) < Return; if (back) moved = sub != (p2.Length > 2 ? p2[2] : ""); }
+                // An AFK world they left a moment ago, and they're in it again: only the rejoin (often by way of the main place)
+                long afkSince = 0; string afk;
+                if (moved && leftAfk.TryGetValue(id, out afk)) { var p3 = afk.Split(new[] { '|' }, 3); if (p3[0] == uni && p3[2] == sub && Now() - long.Parse(p3[1]) < Return) afkSince = long.Parse(p3[1]); }
+                if (wasType == "2" && IsAfk(wasSub) && !(hop && sub == wasSub)) leftAfk[id] = wasUni + "|" + Now() + "|" + wasSub; else if (afkSince > 0) leftAfk.Remove(id);
+                if (type == "2" && leftAfk.TryGetValue(id, out afk) && !afk.StartsWith(uni + "|")) leftAfk.Remove(id); // another game: that's a real switch
+                if (type == "0") offAt[id] = Now();
+                bool quiet = (hop && !moved) || (back && !moved) || afkSince > 0 || (blip && type == "1");
+                changed.Add(new Dictionary<string, object> { { "t", Now() }, { "prev", prev }, { "id", id }, { "p", f("userPresenceType") }, { "k", f("universeId") }, { "g", f("gameId") }, { "n", f("lastLocation") }, { "pl", f("rootPlaceId") }, { "first", was == null }, { "pp", sub != "" ? f("placeId") : "" }, { "sub", sub == NoName ? "" : sub }, { "moved", moved }, { "hop", hop }, { "quiet", quiet }, { "back", back }, { "afkSince", afkSince } });
             }
         }
         if (changed.Count > 0) File.AppendAllLines(P("events.jsonl"), changed.Select(c => Json.Serialize(c)));
-        try { File.WriteAllText(P("seen.json"), Json.Serialize(last.ToDictionary(kv => kv.Key, kv => new Dictionary<string, object> { { "s", kv.Value }, { "t", seenAt.ContainsKey(kv.Key) ? seenAt[kv.Key] : 0 } }))); } catch { }
+        SaveSeen();
         Status(true, "");
         return changed;
     }
@@ -304,14 +543,14 @@ static class Helper
         var picked = new HashSet<string>(Ids(cfg, "picked"));
         foreach (var c in changes)
         {
-            string id = (string)c["id"]; if (!picked.Contains(id) || (bool)c["first"]) continue;
+            string id = (string)c["id"]; if (!picked.Contains(id) || (bool)c["first"] || (bool)c["quiet"] || (bool)c["back"]) continue;
             string was; before.TryGetValue(id, out was); string wasType = (was ?? "").Split('|')[0], type = (string)c["p"];
             string name = NameOf(cfg, id);
             string game = (string)c["n"] != "" ? (string)c["n"] : "a game";
             bool wantGame = On(cfg, "game", true), wantOnline = On(cfg, "online", true); // your switches in Roblarx (Settings > Notifications)
             string host = type == "2" ? HostOf(id, before, cfg) : null; // "joined Ari in <game>"
-            if (type == "2" && wasType == "0" && wantGame && wantOnline) yield return new[] { id, name + (host != null ? " is on, joined " + host + " in " + game : " is on, playing " + game), "game" }; // straight into a game: both in one
-            else if (type == "2" && wasType != "2" && wantGame) yield return new[] { id, name + (host != null ? " joined " + host + " in " + game : " joined " + game), "game" };
+            if (type == "2" && wasType == "0" && wantGame && wantOnline) yield return new[] { id, name + (host != null ? " is on, joined " + host + " in " + game : " is on, playing " + game), "game", SubText(c) }; // straight into a game: both in one
+            else if (type == "2" && wasType != "2" && wantGame) yield return new[] { id, name + (host != null ? " joined " + host + " in " + game : " joined " + game), "game", SubText(c) };
             else if (type == "2" && wasType == "0" && wantOnline) yield return new[] { id, name + " is online", "online" };
             else if (wasType == "0" && type != "0" && On(cfg, "online", true)) yield return new[] { id, name + " is online", "online" };
         }
@@ -341,6 +580,7 @@ static class Helper
                     if (Pref("notify", true)) foreach (var n in news) notify(n); // "Windows notifications" in the helper menu
                 }
             }
+            if (Now() - lastPrune > 3600000) { lastPrune = Now(); Prune(); }
             if (Now() - lastTrim > 60000) { lastTrim = Now(); Trim(); } // about every minute
             for (int i = 0, n = Wait / 100; i < n && !stopping(); i++) Thread.Sleep(100); // check speed from the helper menu (2 s / 5 s / 30 s)
         }
@@ -362,14 +602,37 @@ static class Helper
             output.Write(BitConverter.GetBytes(o.Length), 0, 4); output.Write(o, 0, o.Length); output.Flush();
         }
     }
+    // The helper shows every notification, also while the browser is open (off unless turned on; needs "Windows notifications")
+    static bool SendsAll { get { return Pref("overrideBrowser", false) && Pref("notify", true); } }
     static Dictionary<string, object> Answer(Dictionary<string, object> msg)
     {
         Directory.CreateDirectory(Dir);
-        object cfg; if (msg.TryGetValue("config", out cfg) && cfg != null) File.WriteAllText(P("config.json"), Json.Serialize(cfg));
-        File.WriteAllText(P("active.txt"), Now().ToString());
+        object ty; if (msg.TryGetValue("type", out ty) && Convert.ToString(ty) == "notify") // "Override browser notifications": the browser noticed it, we show it
+        {
+            Func<string, string> part = k => { object v; string s = msg.TryGetValue(k, out v) && v != null ? Convert.ToString(v) : ""; return s.Length > 200 ? s.Substring(0, 200) : s; };
+            bool ok = SendsAll && Regex.IsMatch(part("id"), @"^\d{1,19}$") && part("title") != "" && Popup.Send(part("id"), part("title"), part("sub"), part("small")) == "";
+            if (ok) Note("notification: shown by Windows (from the browser)");
+            return new Dictionary<string, object> { { "shown", ok } };
+        }
+        if (Convert.ToString(ty) == "prefs") // the same switch, flipped in Roblarx (Settings > Notifications)
+        {
+            object want; if (msg.TryGetValue("overrideBrowser", out want) && want is bool) { SetPref("overrideBrowser", want); if ((bool)want) SetPref("notify", true); }
+            return new Dictionary<string, object> { { "notifies", SendsAll } };
+        }
+        object cfg, rows, kd; double newDays = PrefNum("keepDaysNew", -1);
+        if (msg.TryGetValue("config", out cfg) && cfg != null)
+        {
+            var c = cfg as Dictionary<string, object>;
+            if (newDays >= 0 && c != null && c.TryGetValue("keepDays", out kd) && kd != null && Convert.ToInt32(kd) == (int)newDays) { newDays = -1; } // Roblarx has it now
+            else if (newDays >= 0 && c != null) c["keepDays"] = (int)newDays;
+            File.WriteAllText(P("config.json"), Json.Serialize(cfg)); if (newDays < 0 && PrefNum("keepDaysNew", -1) >= 0) SetPref("keepDaysNew", -1);
+        }
+        var undo = msg.TryGetValue("undo", out rows) ? rows as System.Collections.ArrayList : null; if (undo != null && undo.Count > 0) Undo(undo); // first what's gone, then what's new
+        int took = msg.TryGetValue("activity", out rows) ? TakeActivity(rows) : 0;
+        string browser = BrowserId(); File.WriteAllText(P("active.txt"), Now() + (browser == "" ? "" : "|" + browser));
         var events = new List<object>(); string log = P("events.jsonl"), taking = P("events.taking");
         if (File.Exists(log)) { File.Move(log, taking); foreach (var l in File.ReadAllLines(taking)) try { events.Add(Json.Deserialize<Dictionary<string, object>>(l)); } catch { } File.Delete(taking); }
         Dictionary<string, object> st = null; try { st = Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(P("status.json"))); } catch { }
-        return new Dictionary<string, object> { { "events", events }, { "loggedIn", HasLogin }, { "status", st }, { "version", Build.AppVersion }, { "paused", File.Exists(P("paused")) } };
+        return new Dictionary<string, object> { { "events", events }, { "loggedIn", HasLogin }, { "status", st }, { "version", Build.AppVersion }, { "paused", File.Exists(P("paused")) }, { "took", took }, { "notifies", SendsAll }, { "everyone", Pref("activityEveryone", false) }, { "keepDays", newDays } };
     }
 }

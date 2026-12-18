@@ -3,7 +3,7 @@
 // "Auto" = Roblox exactly as it is.
 (function () {
     const L = globalThis.RoblarxLogic, html = document.documentElement;
-    let flipped = null; // Roblox's own light/dark classes, if the theme needed the other one
+    let flipped = html.dataset.roblarxFlipped || null; // Roblox's own light/dark classes, if the theme needed the other one
 
     function themeOf(settings) {
         const g = { ...globalThis.RoblarxDefaults().general, ...((settings || {}).general || {}) };
@@ -26,8 +26,8 @@
         const swap = to => { for (const p of ["-theme", "color-mode-"]) { const name = m => (p === "-theme" ? m + p : p + m), from = to === "dark" ? "light" : "dark"; if (b.classList.contains(name(from))) b.classList.replace(name(from), name(to)); } };
         const now = b.classList.contains("light-theme") ? "light" : b.classList.contains("dark-theme") ? "dark" : null;
         if (!now) return;
-        if (want && want !== now) { flipped = flipped || now; swap(want); }
-        else if (!want && flipped) { swap(flipped); flipped = null; }
+        if (want && want !== now) { flipped = html.dataset.roblarxFlipped = flipped || now; swap(want); }
+        else if (!want && flipped) { swap(flipped); flipped = null; delete html.dataset.roblarxFlipped; }
     }
 
     let last = null;

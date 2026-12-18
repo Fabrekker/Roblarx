@@ -31,7 +31,7 @@
         const sections = () => {
             const seen = {}, out = [];
             for (const s of list.children) {
-                if (s.classList.contains("roblarx-hide") || s.hasAttribute("data-roblarx-ad") || s.classList.contains("roblarx-layoutbar")) continue;
+                if (s.classList.contains("roblarx-hide") || s.classList.contains("roblarx-holding") || s.hasAttribute("data-roblarx-ad") || s.classList.contains("roblarx-layoutbar")) continue;
                 const title = titleOf(s); if (!title) continue;
                 const base = title.toLowerCase(); seen[base] = (seen[base] || 0) + 1;
                 out.push({ node: s, title, key: seen[base] > 1 ? `${base}#${seen[base]}` : base });
@@ -51,6 +51,7 @@
 
         function apply() {
             if (stopped) return;
+            if (dragging) { missed = true; return; } // Home loaded something more: handled when you let go
             list = findList(); if (!list) return;
             const secs = sections(), order = arranged(secs), mine = on() && (layout.order.length || layout.hidden.length || editing);
             list.classList.toggle("roblarx-layout", !!mine);
@@ -84,23 +85,42 @@
                 btn("", "↓", "Move down", () => { const o = arranged(sections()); move(key, o.indexOf(key) + 1); }),
                 btn("roblarx-sechide", "Hide", "Hide or show", () => { layout.hidden = layout.hidden.includes(key) ? layout.hidden.filter(k => k !== key) : [...layout.hidden, key]; save(); apply(); })));
         }
+        let dragging = false, missed = false;
         function drag(e, key) {
+            if (e.button !== 0 || dragging) return;
             e.preventDefault();
+            const secs = sections(), byKey = new Map(secs.map(s => [s.key, s])), me = byKey.get(key); if (!me) return;
+            const shown = arranged(secs).filter(k => k !== key).map(k => byKey.get(k).node); if (!shown.length) return;
             const line = R.theme.apply(el("div", { class: "roblarx-dropline" })); document.body.append(line);
-            const node = sections().find(s => s.key === key).node; node.classList.add("is-dragging");
-            let to = null;
-            const where = y => { // which gap the mouse is closest to
-                const shown = arranged(sections()).map(k => sections().find(s => s.key === k)).filter(s => s && s.key !== key);
-                let i = shown.findIndex(s => { const r = s.node.getBoundingClientRect(); return y < r.top + r.height / 2; });
-                if (i < 0) i = shown.length;
-                const ref = shown[i] ? shown[i].node.getBoundingClientRect() : shown[shown.length - 1].node.getBoundingClientRect(), r0 = list.getBoundingClientRect();
-                Object.assign(line.style, { top: `${(shown[i] ? ref.top - 7 : ref.bottom + 5)}px`, left: `${r0.left}px`, width: `${r0.width}px` });
-                return i;
+            me.node.classList.add("is-dragging"); document.documentElement.style.cursor = "grabbing";
+            dragging = true; missed = false;
+            let y = e.clientY, to = null, frame = 0, last = performance.now(), spots = [], gaps = [], tall = -1;
+            const measure = () => { // where every section is on the page (again only when the page changed size)
+                const off = scrollY, box = list.getBoundingClientRect();
+                spots = shown.map(n => { const r = n.getBoundingClientRect(); return r.top + off + r.height / 2; });
+                gaps = shown.map(n => n.getBoundingClientRect().top + off - 7).concat(shown.at(-1).getBoundingClientRect().bottom + off + 5);
+                line.style.left = `${box.left}px`; line.style.width = `${box.width}px`;
+                tall = document.documentElement.scrollHeight;
             };
-            const moveAt = ev => { to = where(ev.clientY); if (ev.clientY < 60) scrollBy(0, -14); else if (ev.clientY > innerHeight - 60) scrollBy(0, 14); };
-            const up = () => { removeEventListener("pointermove", moveAt); removeEventListener("pointerup", up); line.remove(); node.classList.remove("is-dragging"); if (to !== null) move(key, to); };
-            addEventListener("pointermove", moveAt); addEventListener("pointerup", up);
-            moveAt(e);
+            const step = now => {
+                const gap = Math.min(50, now - last); last = now;
+                const near = y < 90 ? (y - 90) / 90 : y > innerHeight - 90 ? (y - innerHeight + 90) / 90 : 0;
+                if (near) scrollBy(0, Math.max(-1, Math.min(1, near)) * 1.4 * gap);
+                if (document.documentElement.scrollHeight !== tall) measure();
+                const at = y + scrollY; let i = spots.findIndex(m => at < m); if (i < 0) i = spots.length;
+                to = i; line.style.transform = `translate3d(0, ${Math.round(gaps[i] - scrollY)}px, 0)`;
+                frame = requestAnimationFrame(step);
+            };
+            const moveAt = ev => { if (ev.pointerId === e.pointerId) y = ev.clientY; };
+            const end = save => {
+                cancelAnimationFrame(frame); dragging = false;
+                removeEventListener("pointermove", moveAt, true); removeEventListener("pointerup", up, true); removeEventListener("pointercancel", stop, true); removeEventListener("blur", stop, true); removeEventListener("keydown", keyed, true);
+                line.remove(); me.node.classList.remove("is-dragging"); document.documentElement.style.cursor = "";
+                if (save && to !== null) move(key, to); else if (missed) apply();
+            };
+            const up = ev => { if (ev.pointerId === e.pointerId) end(true); }, stop = () => end(false), keyed = ev => { if (ev.key === "Escape") { ev.preventDefault(); end(false); } };
+            addEventListener("pointermove", moveAt, true); addEventListener("pointerup", up, true); addEventListener("pointercancel", stop, true); addEventListener("blur", stop, true); addEventListener("keydown", keyed, true);
+            measure(); step(last);
         }
         let bar = null;
         function edit(go) {
@@ -121,15 +141,15 @@
         function placeButton() {
             const show = on() && (R.settings.all.general || {}).layoutButton !== false;
             if (!show) { if (!editing) document.querySelectorAll(".roblarx-layoutbtn").forEach(b => b.remove()); return; }
-            const b = document.querySelector(".roblarx-layoutbtn") || R.theme.apply(el("button", { type: "button", class: "roblarx-layoutbtn", text: "Customize layout", onclick: () => edit(!editing) }));
-            const head = document.querySelector(".roblarx-row .roblarx-head"), find = head && head.querySelector(".roblarx-find");
+            const b = [...document.querySelectorAll(".roblarx-layoutbtn")].find(x => !x.closest(".roblarx-holding")) || R.theme.apply(el("button", { type: "button", class: "roblarx-layoutbtn", text: "Customize layout", onclick: () => edit(!editing) }));
+            const head = document.querySelector(".roblarx-row:not(.roblarx-holding) .roblarx-head"), find = head && head.querySelector(".roblarx-find");
             if (find && !find.hidden) { if (b.nextElementSibling !== find) find.before(b); }
             else if (head) { if (head.lastElementChild !== b) head.append(b); }
             else if (!b.isConnected) { const h = document.querySelector("#HomeContainer h1"); if (h) h.after(b); }
         }
 
         R.store.get(KEY).then(v => { if (v && Array.isArray(v.order)) layout = { order: v.order, hidden: v.hidden || [] }; apply(); });
-        const watcher = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(apply, 120); });
+        const watcher = new MutationObserver(records => { if (records.every(r => R.isOurs(r.target))) return; clearTimeout(timer); timer = setTimeout(apply, 120); }); // our own pieces moving is no reason to look at all of Home again
         watcher.observe(document.body, { childList: true, subtree: true });
         R.store.watch(ch => {
             if (ch[KEY] && ch[KEY].newValue && !editing) { layout = ch[KEY].newValue; apply(); }

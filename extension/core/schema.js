@@ -66,7 +66,7 @@
             { id: "ads", tab: "website", label: "Hide ads", hint: "The big banner on Home, sponsored games and other ad spots", group: "general", toggle: "noAds", default: true,
                 settings: [{ key: "keepSponsored", type: "toggle", label: "Keep sponsored games", hint: "Small sponsored game tiles stay; the big banner and other ads still go", default: false }],
                 info: ["Hides: the Home banner, the side-menu promo and sponsored games (\"Ad\" / \"Sponsored\") on Home and in search.","Keep the small ones: turn on \"Keep sponsored games\".","Safe: it only hides them on your screen. Nothing is sent to Roblox."] },
-            { id: "activity", tab: "website", label: "Activity log", hint: "What your friends did: games, who with, when", extra: "activity" },
+            { id: "activity", tab: "website", label: "Activity log", hint: "What your friends did: games, who with, when", group: "general", toggle: "activityLog", default: true, extra: "activity" },
             { id: "site", tab: "website", label: "Theme the whole website", hint: "Your theme colors Roblox too (pick one in Look)", group: "general", toggle: "site", default: true },
             {
                 id: "alerts", tab: "settings", label: "Notifications", hint: "When people you pick join a game or get on",
@@ -93,7 +93,7 @@
             },
             {
                 id: "history", tab: "settings", label: "Activity log settings", hint: "How long play sessions and the log are kept", group: "general", extra: "toActivity",
-                settings: [{ key: "keepDays", type: "number", label: "Delete data after", unit: "days", hint: "0 = indefinite (never deleted)", default: 7, min: 0, max: 3650 }],
+                settings: [{ key: "keepDays", type: "number", label: "Delete data after", unit: "days", hint: "0 = indefinite (never deleted)", default: 3, min: 0, max: 3650 }],
                 info: ["What: friends' past play sessions (for stats and offline details) and the Activity log. The helper follows the same number.", "Not touched: your settings, pins, colors and layout are never deleted by this.", "0 = indefinite: kept until you change this (Brave still limits how much an extension can store, so there is a very high safety cap).", "Kept: on your PC only, in your browser's storage. Never uploaded."],
             },
             { id: "pins", tab: "connections", label: "Pin buttons", hint: "A pin on each card (Roblox has its own search there)", group: "friendPins", toggle: "pinButtons", default: true },

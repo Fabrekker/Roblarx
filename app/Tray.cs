@@ -1,10 +1,45 @@
-// The helper in the system tray: a small Roblarx icon (click: the helper menu; right-click: pause, change login, log out, quit) and Roblarx notifications.
+// The helper in the system tray: a small Roblarx icon (click: the helper menu; right-click: pause, log out, quit) and Roblarx notifications.
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
+using System.Linq;
 using Microsoft.Win32;
 using WinForms = System.Windows.Forms;
+
+// Windows' own notifications, under the name Roblarx: one per friend (two friends at once = two notifications; the old tray
+// bubbles replaced each other), and they stay in the notification center. Clicking one opens that friend's profile.
+static class Popup
+{
+    const string Id = "Roblarx.Helper"; public const string Blocked = "off";
+    static bool known;
+    // "" = Windows has it, Blocked = turned off for Roblarx in Windows' settings, anything else = this PC can't (then: a tray bubble)
+    public static string Send(string person, string title, string sub, string small)
+    {
+        try { if (!known) { Register(); known = true; } return Show(person, title, sub, small); }
+        catch (Exception e) { return e.GetType().Name; }
+    }
+    static void Register() // the name and picture Windows shows on them
+    {
+        string pic = Path.Combine(Helper.Dir, "icon.png"); Directory.CreateDirectory(Helper.Dir);
+        if (!File.Exists(pic)) using (var i = System.Drawing.Icon.ExtractAssociatedIcon(Process.GetCurrentProcess().MainModule.FileName)) using (var b = i.ToBitmap()) b.Save(pic, System.Drawing.Imaging.ImageFormat.Png);
+        using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Classes\AppUserModelId\" + Id)) { k.SetValue("DisplayName", "Roblarx"); k.SetValue("IconUri", pic); }
+    }
+    public static void Forget() { try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\AppUserModelId\" + Id, false); } catch { } }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static string Show(string person, string title, string sub, string small)
+    {
+        Func<string, string> safe = System.Security.SecurityElement.Escape;
+        var x = new Windows.Data.Xml.Dom.XmlDocument();
+        x.LoadXml("<toast activationType=\"protocol\" launch=\"https://www.roblox.com/users/" + safe(person) + "/profile\"><visual><binding template=\"ToastGeneric\"><text>" + safe(title) + "</text>" + (sub == "" ? "" : "<text>" + safe(sub) + "</text>") + "<text>" + safe(small) + "</text></binding></visual></toast>");
+        var to = Windows.UI.Notifications.ToastNotificationManager.CreateToastNotifier(Id);
+        bool off = false; try { off = to.Setting != Windows.UI.Notifications.NotificationSetting.Enabled; } catch { } // not known to Windows before the very first one
+        if (off) return Blocked;
+        to.Show(new Windows.UI.Notifications.ToastNotification(x) { Tag = person, Group = "friends" }); // the same friend again = replaces their last one
+        return "";
+    }
+}
 
 static class Tray
 {
@@ -23,8 +58,54 @@ static class Tray
         get { return OurRun(); }
         set { if (value) using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) k.SetValue(RunName, "\"" + App + "\" --helper"); else if (OurRun()) using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) k.DeleteValue(RunName, false); Helper.SetPref("startWithWindows", value); }
     }
-    public static bool Running { get { bool fresh; using (var m = new Mutex(false, "Roblarx-helper-" + Folder(), out fresh)) { if (!fresh) return true; } return false; } }
-    static string Folder() { return Math.Abs(Core.Folder.ToLowerInvariant().GetHashCode()).ToString(); }
+    static string Spot { get { return "Roblarx-helper-" + Folder(); } } // whoever holds this is THE helper: only one at a time
+    public static bool Running
+    {
+        get
+        {
+            Mutex m; if (!Mutex.TryOpenExisting(Spot, out m)) return false;
+            using (m) { try { if (!m.WaitOne(0)) return true; } catch (AbandonedMutexException) { } m.ReleaseMutex(); return false; }
+        }
+    }
+    // ---------- Never more than one ----------
+    // Other running copies from this same folder, by what they were started for: "helper" (in the tray) or "window".
+    // The browser's own short link and a running update check are left alone.
+    static List<Process> Others(string kind)
+    {
+        var found = new List<Process>(); int me = Process.GetCurrentProcess().Id; string folder = Core.Folder.TrimEnd('\\') + "\\";
+        try
+        {
+            using (var ask = new System.Management.ManagementObjectSearcher("SELECT ProcessId, CommandLine, ExecutablePath FROM Win32_Process WHERE Name LIKE 'Roblarx%'"))
+            using (var all = ask.Get()) foreach (System.Management.ManagementObject o in all) using (o)
+            {
+                int id = Convert.ToInt32(o["ProcessId"]); string line = Convert.ToString(o["CommandLine"]), path = Convert.ToString(o["ExecutablePath"]);
+                if (id == me || !path.StartsWith(folder, StringComparison.OrdinalIgnoreCase) || line.Contains("chrome-extension://")) continue;
+                bool helper = System.Text.RegularExpressions.Regex.IsMatch(line, @"--helper(-takeover)?(\s|""|$)"), window = !helper && (!System.Text.RegularExpressions.Regex.IsMatch(line, @"\s""?--") || line.Contains("--helper-setup") || line.Contains("--main-menu"));
+                if (kind == "helper" ? helper : window) try { found.Add(Process.GetProcessById(id)); } catch (ArgumentException) { }
+            }
+        }
+        catch { }
+        return found;
+    }
+    // Started before the app on disk was put there = still the version from before the update
+    static bool FromBefore(Process p) { try { return p.StartTime < File.GetLastWriteTime(App); } catch { return false; } }
+    static void End(Process p) { try { if (p.MainWindowHandle != IntPtr.Zero && p.CloseMainWindow() && p.WaitForExit(1500)) return; p.Kill(); p.WaitForExit(3000); } catch { } }
+    // Opening Roblarx while its window is already open: that one comes to the front (one left over from before an update is
+    // closed instead). True = there was one, nothing more to open.
+    public static bool ShowOpenWindow()
+    {
+        foreach (var p in Others("window"))
+        {
+            if (FromBefore(p)) { End(p); continue; }
+            IntPtr w; try { w = p.MainWindowHandle; } catch { continue; } if (w == IntPtr.Zero) continue;
+            ShowWindow(w, 9); SetForegroundWindow(w); return true;
+        }
+        return false;
+    }
+    public static void CloseOldWindows() { foreach (var p in Others("window").Where(FromBefore)) End(p); }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int how);
+    public static string Folder() { return Math.Abs(Core.Folder.ToLowerInvariant().GetHashCode()).ToString(); }
 
     // Turn on: starts with Windows, the browser can talk to it, and it starts now
     public static void TurnOn()
@@ -33,7 +114,7 @@ static class Tray
         string manifest = Manifest;
         File.WriteAllText(manifest, "{\"name\":\"com.roblarx.helper\",\"description\":\"Roblarx helper\",\"path\":" + new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(App) + ",\"type\":\"stdio\",\"allowed_origins\":[\"chrome-extension://" + Build.ExtensionId + "/\"]}");
         foreach (var h in Hosts) using (var k = Registry.CurrentUser.CreateSubKey(h)) k.SetValue("", manifest);
-        if (Helper.Pref("startWithWindows", true)) using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) k.SetValue(RunName, "\"" + App + "\" --helper");
+        if (Helper.Pref("startWithWindows", OurRun())) using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) k.SetValue(RunName, "\"" + App + "\" --helper");
         if (!Running) Process.Start(new ProcessStartInfo(App, "--helper") { UseShellExecute = false });
         Helper.Note("turned on");
     }
@@ -41,6 +122,7 @@ static class Tray
     public static void TurnOff()
     {
         if (OurRun()) using (var k = Registry.CurrentUser.OpenSubKey(RunKey, true)) if (k != null) k.DeleteValue(RunName, false);
+        if (Enabled) Popup.Forget();
         foreach (var h in Hosts) if (Ours(h)) Registry.CurrentUser.DeleteSubKeyTree(h, false);
         try { using (var stop = EventWaitHandle.OpenExisting("Roblarx-helper-stop-" + Folder())) stop.Set(); } catch { }
         Helper.ForgetLogin(); Helper.Status(false, "turned off"); Helper.Note("turned off, login forgotten");
@@ -53,23 +135,33 @@ static class Tray
         if (!Helper.Pref("rememberLogin", true)) { Helper.ForgetLogin(); Helper.Note("closed, login not remembered"); } else Helper.Note("closed (still logged in)");
     }
     // Roblarx opened while the helper is on but not running (closed earlier): start it again
-    public static void StartIfStopped() { if (Enabled && Helper.HasLogin && !Running) try { Process.Start(new ProcessStartInfo(App, "--helper") { UseShellExecute = false }); } catch { } }
+    // (or running, but still the version from before an update: the new one takes its place)
+    public static void StartIfStopped() { if (Enabled && Helper.HasLogin && (!Running || Others("helper").Any(FromBefore))) try { Process.Start(new ProcessStartInfo(App, "--helper") { UseShellExecute = false }); } catch { } }
 
-    // After the app updated itself: a running helper stops and starts again from the new app (nothing shows up)
-    public static void Restart()
+    // After the app updated itself: the new helper gets ready first, then takes the old one's place (no gap, nothing shows up).
+    // windowsToo = the person pressed Install: other Roblarx windows still on the old version close as well. A quiet update
+    // never touches a window (it waits until none is open).
+    public static void Restart(bool windowsToo = false)
     {
-        if (!Enabled || !Running) return;
-        try { using (var stop = EventWaitHandle.OpenExisting("Roblarx-helper-stop-" + Folder())) stop.Set(); } catch { return; }
-        for (int i = 0; i < 40 && Running; i++) Thread.Sleep(250);
-        if (!Running) Process.Start(new ProcessStartInfo(App, "--helper") { UseShellExecute = false });
+        if (windowsToo) foreach (var p in Others("window")) End(p);
+        if (Enabled && Running) Process.Start(new ProcessStartInfo(App, "--helper-takeover") { UseShellExecute = false });
     }
 
     // --helper: run in the tray
-    public static int RunTray()
+    static bool Take(Mutex m, int ms) { try { return m.WaitOne(ms); } catch (AbandonedMutexException) { return true; } }
+    public static int RunTray(bool takeOver = false)
     {
-        bool first; var one = new Mutex(true, "Roblarx-helper-" + Folder(), out first);
-        if (!first) return 0; // already running
+        var one = new Mutex(false, Spot);
         var stop = new EventWaitHandle(false, EventResetMode.ManualReset, "Roblarx-helper-stop-" + Folder());
+        if (!Take(one, takeOver ? 0 : 1000))
+        {
+            if (!takeOver && !Others("helper").Any(FromBefore)) return 0; // already running, and up to date
+            stop.Set(); // ask the old one to finish what it's doing and leave
+            if (!Take(one, 6000)) { foreach (var p in Others("helper")) End(p); if (!Take(one, 5000)) return 1; } // it didn't listen
+        }
+        stop.Reset(); // that was for the old one
+        if (OurRun() && !Helper.Pref("startWithWindows", false)) Helper.SetPref("startWithWindows", true); // on from before it became off by default: written down, so it stays on
+        foreach (var p in Others("helper").Where(FromBefore)) End(p); // any other leftover
         WinForms.Application.EnableVisualStyles();
         var icon = new WinForms.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Process.GetCurrentProcess().MainModule.FileName), Text = "Roblarx helper", Visible = Helper.Pref("tray", true) };
         DateTime shownFor = DateTime.MinValue; // icon off: it only shows while a notification is up
@@ -83,7 +175,6 @@ static class Tray
         bool paused = false;
         pause.Click += (o, e) => { paused = !paused; Helper.paused = paused; pause.Text = paused ? "Resume" : "Pause"; try { if (paused) File.WriteAllText(Path.Combine(Helper.Dir, "paused"), ""); else File.Delete(Path.Combine(Helper.Dir, "paused")); } catch { } };
         menu.Items.Add(state); menu.Items.Add(new WinForms.ToolStripSeparator()); menu.Items.Add(pause);
-        menu.Items.Add("Change login...", null, (o, e) => Process.Start(new ProcessStartInfo(App, "--helper-setup") { UseShellExecute = false }));
         menu.Items.Add("Log Out", null, (o, e) => { if (WinForms.MessageBox.Show("Logging out removes your saved login. To log back in, you'll have to copy your Roblox login cookie again.", "Are you sure?", WinForms.MessageBoxButtons.OKCancel, WinForms.MessageBoxIcon.Question) == WinForms.DialogResult.OK) Helper.LogOut(); });
         menu.Items.Add("Close Helper Menu", null, (o, e) => { if (WinForms.MessageBox.Show("This stops the helper completely, so no stats or notifications until it runs again. You stay logged in. It starts again when you open Roblarx.", "Are you sure?", WinForms.MessageBoxButtons.OKCancel, WinForms.MessageBoxIcon.Question) == WinForms.DialogResult.OK) stop.Set(); });
         icon.ContextMenuStrip = menu;
@@ -91,7 +182,10 @@ static class Tray
         ui.Load += (o, e) => ui.Hide();
         var worker = new Thread(() => Helper.Run(n => ui.BeginInvoke((Action)(() =>
         {
-            clickTo = n[0]; icon.BalloonTipTitle = n[1]; icon.BalloonTipText = "Roblarx · click to see their profile"; icon.BalloonTipIcon = WinForms.ToolTipIcon.None; icon.Visible = true; shownFor = DateTime.Now.AddSeconds(8); icon.ShowBalloonTip(6000);
+            string sub = n.Length > 3 ? n[3] : "", why = Popup.Send(n[0], n[1], sub, "Click to see their profile");
+            Helper.Note("notification: " + (why == "" ? "shown by Windows" : why == Popup.Blocked ? "Windows has Roblarx notifications turned off" : "old style (" + why + ")"));
+            if (why == "" || why == Popup.Blocked) return;
+            clickTo = n[0]; icon.BalloonTipTitle = n[1]; icon.BalloonTipText = (n.Length > 3 && n[3] != "" ? n[3] + "\n" : "") + "Roblarx · click to see their profile"; icon.BalloonTipIcon = WinForms.ToolTipIcon.None; icon.Visible = true; shownFor = DateTime.Now.AddSeconds(8); icon.ShowBalloonTip(6000);
         })), () => stop.WaitOne(0))) { IsBackground = true };
         worker.Start();
         var tick = new WinForms.Timer { Interval = 1000 };

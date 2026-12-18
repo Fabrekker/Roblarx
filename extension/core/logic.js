@@ -8,6 +8,14 @@
         const t = p && p.userPresenceType;
         return t === 2 ? "game" : t === 3 ? "studio" : t === 1 ? "online" : "offline";
     };
+    // Games can have several places ("sub-places": lobbies, AFK worlds, other maps). Roblox's status only names the main game,
+    // but also says which place they're in: a different one than the main place = a sub-place
+    L.inSubPlace = p => L.presenceKind(p) === "game" && !!p.placeId && !!p.rootPlaceId && String(p.placeId) !== String(p.rootPlaceId);
+    // The small line under a game: "Sub-place: AFK World", or "Main place" when they came back from one
+    L.subText = e => (e && e.sub ? `Sub-place: ${e.sub}` : e && e.moved ? "Main place" : "");
+    L.NO_NAME = "name not public";
+    L.isAfk = sub => /(^|[^a-z])afk/i.test(sub || ""); // AFK worlds make people rejoin again and again
+    const RETURN = 10 * 60_000; // back within this = they never really left
     const RANK = { game: 0, studio: 1, online: 1, offline: 2 };
     L.presenceText = p => {
         const k = L.presenceKind(p);
@@ -155,6 +163,11 @@
         for (const [id, p] of Object.entries(presence || {})) {
             const old = out[id], recent = !!old && now - old.s <= GAP, kind = L.presenceKind(p);
             const keep = old ? { last: old.last, h: old.h && keepDays > 0 ? old.h.filter(x => now - x.end < keepDays * 86_400_000) : undefined, o: kind === "offline" ? (old.o || (old.v && old.v !== "offline" && recent ? now : 0)) : 0 } : {};
+            // Left an AFK world: remembered for a moment, because most of the time it's only the rejoin (often by way of the main place)
+            const inGame = kind === "game" ? String(p.universeId || p.rootPlaceId || p.placeId || "hidden") : "", oldAfk = old && old.v === "game" && L.isAfk(old.sub);
+            let afk = oldAfk ? { k: old.k, sub: old.sub, t: now } : old && old.afk && now - old.afk.t < RETURN ? old.afk : null;
+            if (afk && inGame && inGame !== afk.k) afk = null; // another game: that's a real switch
+            const setAfk = () => { const r = out[id]; if (afk && !(r.v === "game" && r.sub === afk.sub)) r.afk = afk; else delete r.afk; };
             if (!keep.last) delete keep.last; if (!keep.o) delete keep.o; if (!keep.h || !keep.h.length) delete keep.h;
             if (kind !== "game") {
                 if (old && old.k && recent && (!old.a || now - old.a <= HICCUP)) {
@@ -169,24 +182,30 @@
                         const h = (old.h || []).concat(keepDays > 0 ? [out[id].last] : []).filter(x => now - x.end < keepDays * 86_400_000).slice(-20);
                         if (h.length) out[id].h = h; else delete out[id].h;
                         if (kind === "offline" && !out[id].o) out[id].o = old.a || now;
+                        if (old.sub) out[id].last.sub = old.sub; if (old.pp) out[id].last.pp = old.pp;
                     }
                 }
+                setAfk();
                 continue;
             }
             const k = String(p.universeId || p.rootPlaceId || p.placeId || "hidden"), g = p.gameId || "";
             const n = p.lastLocation || "", mates = (servers[g] || []).filter(x => x !== id);
+            // which place of the game (pp) and, when it's a sub-place, its name (sub)
+            const pp = String(p.placeId || ""), sub = L.inSubPlace(p) ? p.sub || (old && old.pp === pp && old.sub) || L.NO_NAME : "", where = { ...(pp ? { pp } : {}), ...(sub ? { sub } : {}) }; // pp missing = which place wasn't known (an older version, or the helper's short note)
+            if (old && (old.sub || "") !== sub) changed = true;
             if (old && old.k === k && (recent || (g && old.g === g))) {
                 const w = [...new Set([...(old.w || []), ...mates])].slice(0, 12);
                 if (old.g !== g || old.a || w.length !== (old.w || []).length) changed = true;
                 out[id] = { ...old, k, g, s: now, v: kind, n: n || old.n || "", w, pl: String(p.rootPlaceId || p.placeId || old.pl || "") };
-                delete out[id].a; delete out[id].o;
+                delete out[id].a; delete out[id].o; delete out[id].pp; delete out[id].sub; Object.assign(out[id], where);
             } else {
-                out[id] = { k, g, t: now, x: recent ? 1 : 0, s: now, v: kind, n, w: mates.slice(0, 12), pl: String(p.rootPlaceId || p.placeId || "") };
+                out[id] = { k, g, t: now, x: recent ? 1 : 0, s: now, v: kind, n, w: mates.slice(0, 12), pl: String(p.rootPlaceId || p.placeId || ""), ...where };
                 if (old && old.last) out[id].last = old.last;
                 if (old && old.h && keepDays > 0) out[id].h = old.h;
                 if (!recent && old && old.s && old.k !== k) out[id].f = old.a || old.s;
                 changed = true;
             }
+            setAfk();
         }
         return { play: out, changed };
     };
@@ -209,12 +228,12 @@
                 if (have && have.v === kind && (kind !== "game" || String(have.g || "") === String(e.g || ""))) continue;
                 // the helper saw their old status until e.prev: count that time (it checks every 2 minutes or faster)
                 if (have && e.prev > have.s && e.prev < e.t) out = { ...out, [id]: { ...have, s: e.prev } };
-                presence[id] = { userId: Number(id), userPresenceType: Number(e.p) || 0, universeId: Number(e.k) || null, gameId: e.g || null, lastLocation: e.n || "", rootPlaceId: Number(e.pl) || null };
+                presence[id] = { userId: Number(id), userPresenceType: Number(e.p) || 0, universeId: Number(e.k) || null, gameId: e.g || null, lastLocation: e.n || "", rootPlaceId: Number(e.pl) || null, placeId: Number(e.pp) || null, sub: e.sub || "" };
             }
             if (!Object.keys(presence).length) continue;
             const servers = new Set(Object.values(presence).map(p => p.gameId).filter(Boolean));
             for (const [id, r] of Object.entries(out)) // friends already in one of those servers: still there, and they count as "with"
-                if (!presence[id] && r && r.v === "game" && r.g && servers.has(r.g)) presence[id] = { userId: Number(id), userPresenceType: 2, universeId: Number(r.k) || null, gameId: r.g, lastLocation: r.n || "", rootPlaceId: Number(r.pl) || null };
+                if (!presence[id] && r && r.v === "game" && r.g && servers.has(r.g)) presence[id] = { userId: Number(id), userPresenceType: 2, universeId: Number(r.k) || null, gameId: r.g, lastLocation: r.n || "", rootPlaceId: Number(r.pl) || null, placeId: Number(r.pp) || null, sub: r.sub || "" };
             const before = out; out = L.trackPlaying(out, presence, t, keepDays).play;
             activity.push(...L.activityFrom(before, out, t).filter(a => list.some(e => String(e.id) === a.id)));
             for (const n of L.alertsFrom(before, out, (picked || []).filter(id => list.some(e => String(e.id) === String(id))), opts || {}, t)) news.push({ ...n, at: t });
@@ -223,6 +242,10 @@
     };
     // Notifications: who just joined a game or came online, among the people you picked. Only real changes we saw
     // happen (their status a few minutes ago is known), so opening the browser never sends a burst of old news.
+    // No repeats: being moved to another server of the same game, or dropping out and coming back to it within 10 minutes
+    // (AFK worlds do this all day), isn't "joined" again. The same for a short blip offline.
+    const stillIn = (b, a, now) => !!b && !!a.k && (b.k === a.k || (b.v !== "game" && !!b.last && b.last.k === a.k && now - b.last.end < RETURN));
+    const wasBlip = (b, now) => { const off = b.o || b.a || 0; return off > 0 && now - off < RETURN; };
     L.alertsFrom = function (before, after, watch, opts, now) {
         const out = [];
         for (const id of watch || []) {
@@ -230,10 +253,11 @@
             if (!a || !b || !b.v || now - b.s > GAP) continue;
             // Follows your switches: both on + straight from offline into a game = one "is on, playing <game>";
             // game only = "joined <game>"; online only = "is online"
-            const game = opts.game !== false, online = opts.online !== false, fromOff = b.v === "offline";
+            const game = opts.game !== false, online = opts.online !== false, fromOff = b.v === "offline" && !wasBlip(b, now);
+            if (a.v === "game" && stillIn(b, a, now)) continue;
             // "joined Ari in <game>": a friend who was already in that same server
             const host = a.v === "game" && a.g ? (a.w || []).find(m => m !== id && before && before[m] && before[m].v === "game" && before[m].g === a.g) : null;
-            if (a.v === "game" && b.v !== "game" && game) out.push({ id, kind: "game", game: a.n || "", on: fromOff && online, ...(host ? { with: String(host) } : {}) });
+            if (a.v === "game" && b.v !== "game" && game) out.push({ id, kind: "game", game: a.n || "", ...(a.sub ? { sub: a.sub } : {}), on: fromOff && online, ...(host ? { with: String(host) } : {}) });
             else if (fromOff && a.v !== "offline" && online) out.push({ id, kind: "online" });
         }
         return out;
@@ -243,24 +267,46 @@
         const out = [];
         for (const [id, a] of Object.entries(after || {})) {
             const b = before && before[id]; if (!a || !b || !b.v || !a.v) continue;
-            if (a.v === "game" && (b.v !== "game" || b.g !== a.g)) {
+            const same = a.v === "game" && stillIn(b, a, now), was = !same ? "" : (b.k === a.k ? b.sub : b.last.sub) || "", knew = same && !!(b.k === a.k ? b.pp : b.last.pp), moved = knew && (a.sub || "") !== was; // moved = another place of the same game (only when their last place was known: just finding out isn't moving)
+            if (same && moved && b.afk && b.afk.k === a.k && b.afk.sub === a.sub) { out.push({ t: now, id, kind: "back", since: b.afk.t }); continue; } // the AFK world made them rejoin: they never really left it
+            if (same && moved && b.v !== "game") out.push({ t: now, id, kind: "back" }); // dropped out, then came back somewhere else in the game: only where they are now counts
+            if (same && !moved) { if (b.v !== "game") out.push({ t: now, id, kind: "back" }); } // "back" isn't shown: it takes back the "left" from a moment ago
+            else if (a.v === "game" && (b.v !== "game" || b.g !== a.g || moved)) {
                 const host = a.g ? (a.w || []).find(m => m !== id && before[m] && before[m].v === "game" && before[m].g === a.g) : null;
-                out.push({ t: now, id, kind: "game", game: a.n || "", pl: a.pl || "", k: a.k || "", on: b.v === "offline", ...(host ? { with: String(host) } : {}) });
+                out.push({ t: now, id, kind: "game", game: a.n || "", pl: a.pl || "", k: a.k || "", on: b.v === "offline" && !wasBlip(b, now), ...(a.sub ? { sub: a.sub } : {}), ...(moved ? { moved: true } : {}), ...(host ? { with: String(host) } : {}) });
             } else if (b.v === "game" && a.v === "online") out.push({ t: now, id, kind: "left" });
-            else if (b.v === "offline" && a.v === "online") out.push({ t: now, id, kind: "online" });
+            else if (b.v === "offline" && a.v === "online") out.push(wasBlip(b, now) ? { t: now, id, kind: "back", from: "offline" } : { t: now, id, kind: "online" });
             else if (b.v !== "offline" && a.v === "offline") out.push({ t: now, id, kind: "offline" });
             else if (a.v === "studio" && b.v !== "studio") out.push({ t: now, id, kind: "studio" });
         }
         return out;
     };
+    // New entries into the log, without repeats: "back" removes what turned out to be a blip, and going back and forth between
+    // the same places of a game is listed once per half hour
+    L.addActivity = function (list, entries) {
+        let out = list || [];
+        for (const e of entries || []) {
+            // Got on and went from the main place straight to the AFK world: one entry that names it, not two (u = when it was updated)
+            const prev = e.moved && L.isAfk(e.sub) ? out.filter(x => x.id === e.id).sort((a, b) => b.t - a.t)[0] : null;
+            if (prev && prev.kind === "game" && prev.k === e.k && !prev.sub && !prev.moved && e.t - prev.t < 3 * 60_000) { out = out.map(x => (x === prev ? { ...x, sub: e.sub, u: e.t } : x)); continue; }
+            if (e.kind === "back") {
+                if (e.since) { out = out.filter(x => !(x.id === e.id && x.t >= e.since)); continue; }
+                const lastGame = out.reduce((t, x) => (x.id === e.id && x.kind === "game" && x.t > t ? x.t : t), 0);
+                out = out.filter(x => !(x.id === e.id && e.t - x.t < RETURN && (e.from ? x.kind === "offline" : x.kind !== "game" && x.t > lastGame)));
+            } else if (!(e.moved && out.some(x => x.id === e.id && x.kind === "game" && x.k === e.k && (x.sub || "") === (e.sub || "") && e.t - x.t < 30 * 60_000))) out = out.concat(e);
+        }
+        return out;
+    };
     // Hovering a game in the log: how long that session lasted (until their next change), when it started, who with
     L.activityDetails = function (e, all, now) {
-        const next = (all || []).filter(x => x.id === e.id && x.t > e.t).sort((a, b) => a.t - b.t)[0];
+        // all = the whole log, or just the time of their next change when that's known already (a long log stays fast)
+        const next = Array.isArray(all) ? all.filter(x => x.id === e.id && x.t > e.t).sort((a, b) => a.t - b.t)[0] : all ? { t: all } : null;
         const mins = Math.max(1, Math.round(((next ? next.t : now) - e.t) / 60_000));
         const long = mins < 60 ? `~${mins} min` : `~${Math.round(mins / 6) / 10} h`;
         return { played: next ? `Played ${long}` : `Playing for ${long} so far`, link: e.pl ? `https://www.roblox.com/games/${e.pl}` : "" };
     };
     L.activityText = function (e, name, withName) {
+        if (e.kind === "game" && e.moved) return `${name} is now in ${e.game || "a game"}`;
         if (e.kind === "game" || e.kind === "online") return L.alertText(e, name, withName);
         return `${name} ${e.kind === "left" ? "left their game" : e.kind === "studio" ? "is in Roblox Studio" : "went offline"}`;
     };
@@ -398,6 +444,7 @@
             /^thumbnails\.roblox\.com\/v1\/games\/multiget\/thumbnails$/,
             /^badges\.roblox\.com\/v1\/users\/\d+\/badges(\/awarded-dates)?$/,
             /^games\.roblox\.com\/v1\/games(\/votes)?$/,
+            /^develop\.roblox\.com\/v1\/universes\/\d+\/places$/, // the public list of a game's places (sub-place names)
         ],
         POST: [/^users\.roblox\.com\/v1\/users$/, /^presence\.roblox\.com\/v1\/presence\/users$/],
     };

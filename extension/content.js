@@ -1,11 +1,32 @@
 // Roblarx - starts each feature on the pages it's for (and again if the site changes page without reloading).
 (async function () {
-    const R = globalThis.Roblarx;
-    // A normal refresh also updates Roblarx: if a newer version is waiting, Roblarx switches over and this page reloads once
+    const R = globalThis.Roblarx, html = document.documentElement;
+    globalThis.roblarxHere = true;
+    let timer = 0, goneFor = 0;
+    const running = new Map();
+    // A newer Roblarx is taking over this tab (no refresh needed): stop everything and take our things off the page. The
+    // friends row stays as a still picture until the new one is drawn, so nothing jumps.
+    document.addEventListener("roblarx:bye", () => {
+        R.leaving = true; clearInterval(timer);
+        const row = document.querySelector(".roblarx-row");
+        if (row) {
+            const still = row.cloneNode(true), find = row.querySelector(".roblarx-find"), track = row.querySelector(".roblarx-track");
+            still.classList.add("roblarx-holding"); if (find) still.querySelector(".roblarx-find").setAttribute("value", find.value);
+            row.after(still); if (track) still.querySelector(".roblarx-track").scrollLeft = track.scrollLeft;
+            setTimeout(() => { if (still.isConnected) { still.remove(); if (!document.querySelector(".roblarx-row")) document.querySelector(".roblarx-hide")?.classList.remove("roblarx-hide"); } }, 8000); // the new one never came: Roblox's own row is back
+        }
+        for (const stop of running.values()) try { stop(); } catch { }
+        running.clear();
+        for (const n of document.querySelectorAll(".roblarx-row, .roblarx-gamecard, .roblarx-toast, .roblarx-sectools, .roblarx-layoutbar, .roblarx-layoutbtn, .roblarx-dropline, .roblarx-cardpin, .roblarx-cardring")) if (!n.closest(".roblarx-holding")) n.remove();
+        for (const n of document.querySelectorAll(".roblarx-card")) { n.classList.remove("roblarx-card"); n.removeAttribute("data-roblarx-id"); }
+        html.setAttribute("data-roblarx-left", "");
+    }, { once: true });
+    chrome.runtime.onMessage?.addListener((m, from, answer) => { if (from.id === chrome.runtime.id && m && m.type === "busy?") answer({ busy: !!document.querySelector(".is-grabbing, .roblarx-layoutbar, .roblarx-dropline") }); });
+    // A normal refresh also updates Roblarx: if a newer version is waiting, Roblarx switches over
     try {
         chrome.runtime.sendMessage({ type: "update?" })?.then?.(r => {
             const last = +sessionStorage.getItem("roblarx-updated") || 0;
-            if (r && r.reload && Date.now() - last > 30_000) { sessionStorage.setItem("roblarx-updated", String(Date.now())); setTimeout(() => location.reload(), 2500); }
+            if (r && r.reload && Date.now() - last > 30_000) { sessionStorage.setItem("roblarx-updated", String(Date.now())); setTimeout(() => { if (!R.leaving) location.reload(); }, 10_000); } // normally the new version takes over this tab by itself
         })?.catch?.(() => { });
     } catch { /* Roblarx is switching over right now */ }
     await R.safety.restoreIfGone();
@@ -18,7 +39,7 @@
     if (((await R.store.get("dataVersion")) || 0) < DATA_VERSION) await R.store.set("dataVersion", DATA_VERSION);
     R.safety.keep();
 
-    const running = new Map();
+    if (R.leaving) return;
     let lastPath = "";
     function sync() {
         if (location.pathname === lastPath) return;
@@ -31,9 +52,10 @@
     }
     sync();
 
-    // When Roblarx updates itself, tabs that were already open keep the old version until refreshed: say so once.
-    const timer = setInterval(() => {
+    // When Roblarx updates itself, the new version takes over this tab within a few seconds (above). If it couldn't: say so.
+    timer = setInterval(() => {
         if (chrome.runtime && chrome.runtime.id) return sync();
+        if (++goneFor < 10) return;
         clearInterval(timer);
         const toast = R.theme.apply(R.el("div", { class: "roblarx-toast" }, "Roblarx updated",
             R.el("button", { class: "roblarx-btn is-on", type: "button", text: "Refresh", onclick: () => location.reload() })));
