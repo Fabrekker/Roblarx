@@ -39,10 +39,17 @@ static class App
             if (mode == "--switch") { Core.AutoUpdates = !Core.AutoUpdates; Console.WriteLine(Core.AutoUpdates ? "ON" : "OFF"); return 0; }
             if (mode == "--uninstall") { Tray.TurnOff(); Core.Uninstall(); return 0; }
             if (mode == "--helper") return Tray.RunTray();
+            if (mode == "--status") { Console.WriteLine("folder=" + Core.Folder + "\nme=" + System.Reflection.Assembly.GetExecutingAssembly().Location + "\nhelperOn=" + Tray.Enabled + "\nhasLogin=" + Helper.HasLogin + "\naccount=" + Helper.Account + "\nrunning=" + Tray.Running + "\nsetUp=" + Core.IsSetUp()); return 0; } // what the app sees (for fixing problems)
             if (mode == "--helper-login") { var why = Helper.SetLogin(Console.In.ReadLine()); Console.WriteLine(why ?? "saved: " + Helper.Account); return why == null ? 0 : 1; } // reads the login from input, never from the command line
             if (mode == "--helper-check") { var c = Helper.Check(args.Skip(1).Where(a => System.Text.RegularExpressions.Regex.IsMatch(a, @"^\d+$"))); Console.WriteLine(c == null ? "failed" : c.Count + " changes"); return 0; }
         }
         catch (Exception e) { Core.Note("Couldn't update: " + e.Message); Console.WriteLine(e.Message); return 1; }
+        // Opened normally while the helper is already running in the system tray: say so instead of opening a second copy
+        if (shots == null && mode == "" && Tray.Running && Helper.HasLogin)
+        {
+            System.Windows.MessageBox.Show("Roblarx is already open. It's in the system tray: click its icon there to open the menu.", "Roblarx", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
+            return 0;
+        }
         Win.shotsMode = shots;
         var win = new Win();
         if (shots != null) { win.Shots(shots); return 0; }
@@ -78,7 +85,7 @@ class Win : Window
         bool here = false; try { here = Core.IsSetUp(); } catch { }
         // "Start with the helper menu open" (on by default): straight to the helper menu when the helper is on
         if (here && shotsMode == null) Tray.StartIfStopped(); // closed earlier with "Close Helper Menu": opening Roblarx starts it again
-        if (here && Tray.Enabled && Helper.HasLogin && Helper.Pref("openHelper", true)) HelperScreen(); else if (here) Manage(); else Welcome();
+        if (here && Helper.HasLogin && Helper.Pref("openHelper", true)) HelperScreen(); else if (here) Manage(); else Welcome();
     }
 
     // ---------- Pieces ----------
@@ -327,7 +334,8 @@ class Win : Window
     public void HelperScreen()
     {
         string who = shotAccount ?? Helper.Account;
-        if (shotAccount != null || (Tray.Enabled && Helper.HasLogin))
+        if (shotAccount == null && Helper.HasLogin && !Tray.Enabled) try { Tray.TurnOn(); } catch { } // logged in but the Brave link is missing: put it back (never a fake "logged out")
+        if (shotAccount != null || Helper.HasLogin)
         {
             tall = true;
             var list = new StackPanel();
