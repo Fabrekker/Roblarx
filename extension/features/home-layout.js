@@ -116,11 +116,15 @@
             apply();
         }
         // The button, next to Search connections (or by the Home title when Roblarx's Friends row is off)
+        // The button: right next to Search connections; search turned off = at the end of the Friends row instead.
+        // "Customize layout button" off = no button (your layout still applies).
         function placeButton() {
-            if (!on()) { document.querySelectorAll(".roblarx-layoutbtn").forEach(b => b.remove()); return; }
+            const show = on() && (R.settings.all.general || {}).layoutButton !== false;
+            if (!show) { if (!editing) document.querySelectorAll(".roblarx-layoutbtn").forEach(b => b.remove()); return; }
             const b = document.querySelector(".roblarx-layoutbtn") || R.theme.apply(el("button", { type: "button", class: "roblarx-layoutbtn", text: "Customize layout", onclick: () => edit(!editing) }));
-            const near = document.querySelector(".roblarx-row .roblarx-find");
-            if (near) { if (b.nextElementSibling !== near) near.before(b); } // next to Search connections, as soon as that's there
+            const head = document.querySelector(".roblarx-row .roblarx-head"), find = head && head.querySelector(".roblarx-find");
+            if (find && !find.hidden) { if (b.nextElementSibling !== find) find.before(b); }
+            else if (head) { if (head.lastElementChild !== b) head.append(b); }
             else if (!b.isConnected) { const h = document.querySelector("#HomeContainer h1"); if (h) h.after(b); }
         }
 

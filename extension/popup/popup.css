@@ -1,5 +1,5 @@
 * { box-sizing: border-box; }
-html { overflow-x: hidden; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, #8f939c 50%, transparent) transparent; }
+html { overflow-x: hidden; overflow-y: scroll; scrollbar-gutter: stable; /* the scrollbar never pushes things sideways when a tip opens */ scrollbar-width: thin; scrollbar-color: color-mix(in srgb, #8f939c 50%, transparent) transparent; }
 /* One surface that fills the browser's popup window (that window is always square, so a rounded frame would show a box behind it); every group in its own card */
 body { width: 384px; margin: 0; font: 14px/1.4 "Segoe UI", system-ui, sans-serif; background: var(--rx-page); color: var(--rx-text); }
 main { padding-bottom: 12px; border: 1px solid var(--rx-border); }
@@ -119,10 +119,11 @@ select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--rx-border
 .info { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--rx-muted); color: var(--rx-muted); display: grid; place-items: center; font: 700 12px/1 Georgia, serif; }
 .info::before { content: "i"; }
 .info:hover, .info[aria-expanded="true"] { color: var(--rx-text); border-color: var(--rx-text); }
-.tip { position: absolute; left: 8px; right: 8px; top: calc(100% - 2px); z-index: 5; padding: 10px 12px; border-radius: 10px; background: var(--rx-raised); border: 1px solid var(--rx-border); box-shadow: 0 10px 24px rgba(0, 0, 0, .45); font-size: 12.5px; line-height: 1.45; color: var(--rx-text); }
+.tip { position: absolute; left: 10px; right: 10px; top: calc(100% - 4px); z-index: 5; padding: 9px 12px; border-radius: 10px; background: var(--rx-raised); border: 1px solid var(--rx-border); box-shadow: 0 10px 24px rgba(0, 0, 0, .45); font-size: 12px; line-height: 1.4; color: color-mix(in srgb, var(--rx-text) 82%, transparent); }
+.tip b { color: var(--rx-text); font-weight: 650; }
 .tip[hidden] { display: none; }
 .tip p { margin: 0; }
-.tip p + p { margin-top: 6px; }
+.tip p + p { margin-top: 5px; padding-top: 5px; border-top: 1px solid color-mix(in srgb, var(--rx-border) 55%, transparent); }
 
 /* A small heading between groups (Settings > Your data) */
 .section { margin: 16px 14px 0; font-size: 13px; font-weight: 700; color: var(--rx-muted); text-transform: none; }

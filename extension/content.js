@@ -1,6 +1,13 @@
 // Roblarx - starts each feature on the pages it's for (and again if the site changes page without reloading).
 (async function () {
     const R = globalThis.Roblarx;
+    // A normal refresh also updates Roblarx: if a newer version is waiting, Roblarx switches over and this page reloads once
+    try {
+        chrome.runtime.sendMessage({ type: "update?" })?.then?.(r => {
+            const last = +sessionStorage.getItem("roblarx-updated") || 0;
+            if (r && r.reload && Date.now() - last > 30_000) { sessionStorage.setItem("roblarx-updated", String(Date.now())); setTimeout(() => location.reload(), 2500); }
+        })?.catch?.(() => { });
+    } catch { /* Roblarx is switching over right now */ }
     await R.safety.restoreIfGone();
     await R.settings.load();
     await R.stats.load();

@@ -207,7 +207,7 @@
 /* ---------- Home layout ---------- */
 .roblarx-layout { display: flex !important; flex-direction: column; }
 .roblarx-layout > [data-roblarx-hidden] { display: none !important; }
-.roblarx-layoutbtn { flex: none; height: 30px; padding: 0 12px; margin-right: 8px; border-radius: 8px; border: 1px solid var(--rx-border, #3c3f48); background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.roblarx-layoutbtn { flex: none; height: 36px; padding: 0 14px; margin-right: -8px; /* sits right next to Search connections */ border-radius: 8px; border: 1px solid var(--rx-border, #3c3f48); background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .roblarx-layoutbtn:hover { background: var(--rx-hover, rgba(255,255,255,.06)); }
 .roblarx-editing > .roblarx-sec { position: relative; max-height: 168px; overflow: hidden; outline: 2px dashed var(--rx-accent, #5b7dff); outline-offset: 4px; border-radius: 10px; margin-bottom: 18px !important; padding-top: 34px; }
 .roblarx-editing > .roblarx-sec[data-roblarx-hidden] { display: block !important; opacity: .4; }
@@ -221,3 +221,9 @@
 .roblarx-dropline { position: fixed; height: 3px; border-radius: 2px; background: var(--rx-accent, #5b7dff); z-index: 99999; pointer-events: none; }
 .roblarx-layoutbar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 99998; display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 12px; background: var(--rx-panel, #24262a); border: 1px solid var(--rx-border, #3c3f48); box-shadow: 0 8px 24px rgba(0,0,0,.35); font-size: 13px; }
 .roblarx-layoutsay { color: var(--soft, #a9acb4); margin-right: 4px; }
+.roblarx-head .roblarx-layoutbtn { margin-left: auto; }
+.roblarx-head .roblarx-layoutbtn + .roblarx-find { margin-left: 0; }
+.roblarx-head .roblarx-layoutbtn:last-child { margin-right: 0; }
+.btn.small { height: 28px; padding: 0 12px; font-size: 12.5px; }
+.roblarx-row .roblarx-head .roblarx-layoutbtn { margin: 0 -8px 0 auto; } /* 16px row gap - 8 = 8px from Search connections */
+.roblarx-row .roblarx-head .roblarx-layoutbtn:last-child { margin-right: 0; }

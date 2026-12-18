@@ -12,13 +12,14 @@
     const ours = n => !!(n.closest && n.closest('[class*="roblarx"]'));
     const mark = (n, kind) => { if (n && n !== document.body && n !== document.documentElement && !n.hasAttribute(MARK)) n.setAttribute(MARK, kind); };
     const leaves = root => [root, ...root.querySelectorAll("*")].filter(n => !n.children.length);
+    const within = (root, sel) => [...(root.matches && root.matches(sel) ? [root] : []), ...root.querySelectorAll(sel)]; // the new piece itself too
     const tileOf = n => n.closest("li.list-item") || n.closest("li.grid-tile") || n.closest(".game-card-container") || n.closest("li"); // the whole grid spot, so the next games move up into it
     const isHome = () => /^\/(home)?\/?$/i.test(location.pathname);
 
     // A game tile Roblox marks as an ad
     function adTiles(root) {
-        for (const a of root.querySelectorAll('a[href*="isAd=true"]')) if (!ours(a)) mark(tileOf(a) || a, "game");
-        for (const l of root.querySelectorAll(".sponsored-ad-label")) if (!ours(l)) { const t = tileOf(l); if (t) mark(t, "game"); }
+        for (const a of within(root, 'a[href*="isAd=true"]')) if (!ours(a)) mark(tileOf(a) || a, "game");
+        for (const l of within(root, ".sponsored-ad-label")) if (!ours(l)) { const t = tileOf(l); if (t) mark(t, "game"); }
     }
     // A "Sponsored" / "Ad" word somewhere else: in a row's title = that row, on one game = that game
     function labels(root) {
@@ -36,7 +37,7 @@
     // The big banner at the top of Home (Roblox's "Homepage Feature" ad)
     function banner(root) {
         if (!isHome()) return;
-        for (const h of root.querySelectorAll('[class*="heroUnitContainer"]')) mark(h.closest(".sdui-feed-item-container") || h, "big");
+        for (const h of within(root, '[class*="heroUnitContainer"]')) mark(h.closest(".sdui-feed-item-container") || h, "big");
         for (const t of leaves(root)) { // backup, by its shape: wide, tall, a Join button and a maturity line
             if (!/^maturity:/i.test(t.textContent.trim()) || ours(t) || t.closest(`[${MARK}]`)) continue;
             for (let n = t.parentElement, steps = 0; n && n !== document.body && steps < 10; n = n.parentElement, steps++) {
@@ -49,7 +50,7 @@
     // The promo picture in the side menu: a menu item that's only a picture of a game (no words)
     function menuPromo(root) {
         for (const nav of (root.matches && root.matches("nav") ? [root] : root.querySelectorAll("nav")))
-            for (const li of nav.querySelectorAll("li")) if (!li.textContent.trim() && li.querySelector('a[href*="/games/"] img')) mark(li, "big");
+            for (const li of within(nav, "li")) if (!li.textContent.trim() && li.querySelector('a[href*="/games/"] img')) mark(li, "big");
     }
 
     // A small, fixed box of games (like the 6 at the top of Home) with an ad taken out would end on a half-empty row.
@@ -60,7 +61,7 @@
         for (const g of grids) {
             const cs = getComputedStyle(g);
             if (cs.display !== "grid" || g.children.length > 12) continue;
-            const cols = cs.gridTemplateColumns.split(" ").filter(Boolean).length, shown = [...g.children].filter(c => !c.hasAttribute(MARK));
+            const cols = cs.gridTemplateColumns.split(" ").filter(Boolean).length, shown = [...g.children].filter(c => !c.hasAttribute(MARK) && c.checkVisibility());
             const extra = shown.length % cols;
             if (cols > 1 && extra && shown.length > cols) shown.slice(-extra).forEach(c => c.setAttribute(MARK, "tidy"));
         }
@@ -75,7 +76,13 @@
     function start() {
         const cfg = () => R.settings.all.general || {};
         const style = R.el("style");
-        const css = () => `[${MARK}="big"], [id$="-Abp"], [id*="-Abp-"] { display: none !important; }` + (cfg().keepSponsored ? "" : ` [${MARK}="game"], [${MARK}="tidy"] { display: none !important; }`);
+        // Page rules first: they hide ads the moment Roblox adds them, however and whenever that happens (no flicker).
+        // The marks below are the backup for ads these rules can't describe (like a "Sponsored" word on some new kind of tile).
+        const css = () => `[${MARK}="big"], [id$="-Abp"], [id*="-Abp-"],
+            html[data-roblarx-home] .sdui-feed-item-container:has([class*="heroUnitContainer"]),
+            html[data-roblarx-home] #HomeContainer [class*="heroUnitContainer"],
+            nav li:has(> a[href*="/games/"] > img):not(:has(span, p, [class*="text"])) { display: none !important; }`
+            + (cfg().keepSponsored ? "" : ` [${MARK}="game"], [${MARK}="tidy"], li.list-item:has(.sponsored-ad-label), li.list-item:has(a[href*="isAd=true"]), li.grid-tile:has(a[href*="isAd=true"]) { display: none !important; }`);
         let timer = 0, live = false, fresh = new Set();
         const watcher = new MutationObserver(records => {
             for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1) fresh.add(n); else if (n.parentElement) fresh.add(n.parentElement);
@@ -83,15 +90,17 @@
         });
         const apply = () => {
             const on = cfg().noAds !== false;
+            document.documentElement.toggleAttribute("data-roblarx-home", isHome());
             style.textContent = css();
             if (on && !live) { live = true; document.documentElement.append(style); scan(document.body); watcher.observe(document.body, { childList: true, subtree: true }); }
             else if (!on && live) { live = false; watcher.disconnect(); style.remove(); document.querySelectorAll(`[${MARK}]`).forEach(n => n.removeAttribute(MARK)); }
         };
         apply();
+        const again = [800, 2000, 4500, 9000].map(ms => setTimeout(() => live && scan(document.body), ms)); // late pieces, sized late
         let sized = 0; const resized = () => { clearTimeout(sized); sized = setTimeout(() => live && !cfg().keepSponsored && tidy(), 200); };
         addEventListener("resize", resized);
         R.store.watch(ch => { if (ch.settings) R.settings.load().then(apply); });
-        return () => { watcher.disconnect(); clearTimeout(timer); removeEventListener("resize", resized); style.remove(); live = false; };
+        return () => { watcher.disconnect(); clearTimeout(timer); again.forEach(clearTimeout); removeEventListener("resize", resized); style.remove(); document.documentElement.removeAttribute("data-roblarx-home"); live = false; };
     }
 
     R.feature({ id: "noAds", matches: () => true, start });

@@ -184,6 +184,14 @@ async function watchPicked() { // true = keep going
 chrome.alarms.onAlarm.addListener(a => { if (a.name === UPDATE) { checkUpdate(); fastLoop(); helperSync(); } else if (a.name === WATCH) return watch(); });
 chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && Object.keys(c).some(k => /^alerts:|^settings$/.test(k))) fastLoop(); }); // picked someone: start right away
 fastLoop();
+// A Roblox page just opened or was refreshed: is a newer Roblarx in the folder? Then switch over now (the page reloads once)
+chrome.runtime.onMessage.addListener((m, from, answer) => {
+    if (from.id !== chrome.runtime.id || !m || m.type !== "update?") return;
+    fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" }).then(r => r.json())
+        .then(disk => { const newer = !!disk.version && disk.version !== chrome.runtime.getManifest().version; answer({ reload: newer }); if (newer) setTimeout(() => chrome.runtime.reload(), 100); })
+        .catch(() => answer({ reload: false }));
+    return true;
+});
 // Open Roblox tabs check more often: they pass on what they see
 chrome.runtime.onMessage.addListener((m, from) => {
     if (from.id !== chrome.runtime.id || !m || !/^\d+$/.test(m.me || "")) return;

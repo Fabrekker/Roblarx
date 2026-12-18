@@ -43,6 +43,7 @@ static class App
             if (mode == "--helper-check") { var c = Helper.Check(args.Skip(1).Where(a => System.Text.RegularExpressions.Regex.IsMatch(a, @"^\d+$"))); Console.WriteLine(c == null ? "failed" : c.Count + " changes"); return 0; }
         }
         catch (Exception e) { Core.Note("Couldn't update: " + e.Message); Console.WriteLine(e.Message); return 1; }
+        Win.shotsMode = shots;
         var win = new Win();
         if (shots != null) { win.Shots(shots); return 0; }
         if (mode == "--helper-setup") win.Loaded += (o, e) => win.HelperScreen();
@@ -66,14 +67,17 @@ class Win : Window
         var bar = new DockPanel { Height = 44, Background = Brushes.Transparent, LastChildFill = true };
         bar.MouseLeftButtonDown += (o, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
         var close = Cross(); close.Click += (o, e) => Close(); DockPanel.SetDock(close, Dock.Right); bar.Children.Add(close);
-        backSlot = new Border { Margin = new Thickness(14, 0, -8, 0), VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(backSlot, Dock.Left); bar.Children.Add(backSlot);
+
         bar.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(18, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { Img(Art.R(false), 24), T("Roblarx", 13, true, Quiet, new Thickness(8, 0, 0, 0)) } });
-        var inside = new DockPanel(); DockPanel.SetDock(bar, Dock.Top); inside.Children.Add(bar); inside.Children.Add(body);
+        // "← Main menu" sits under the Roblarx logo, at the top left of the page (only on the helper menu)
+        backSlot = new Border { Margin = new Thickness(18, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        var inside = new DockPanel(); DockPanel.SetDock(bar, Dock.Top); DockPanel.SetDock(backSlot, Dock.Top); inside.Children.Add(bar); inside.Children.Add(backSlot); inside.Children.Add(body);
         // the same look as the Roblarx popup: a rounded frame on a darker edge
         Content = new Border { Margin = new Thickness(14), CornerRadius = new CornerRadius(20), Background = Edge, Padding = new Thickness(7), Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 3, Opacity = .5 },
             Child = new Border { CornerRadius = new CornerRadius(14), Background = Page, BorderBrush = Line, BorderThickness = new Thickness(1), Child = inside } };
         bool here = false; try { here = Core.IsSetUp(); } catch { }
         // "Start with the helper menu open" (on by default): straight to the helper menu when the helper is on
+        if (here && shotsMode == null) Tray.StartIfStopped(); // closed earlier with "Close Helper Menu": opening Roblarx starts it again
         if (here && Tray.Enabled && Helper.HasLogin && Helper.Pref("openHelper", true)) HelperScreen(); else if (here) Manage(); else Welcome();
     }
 
@@ -101,6 +105,7 @@ class Win : Window
     }
     static Border Box(UIElement child, Thickness margin) { return new Border { Background = Card, BorderBrush = Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 11, 14, 11), Margin = margin, Child = child }; }
     bool tall; // the helper's screen has more to say
+    public static string shotsMode; // set while taking pictures (never starts the helper then)
     Border backSlot; // "← Main menu", top left, on the helper menu
     void Show(UIElement screen) { if (backSlot != null) backSlot.Child = null; Height = tall ? 600 : 470; tall = false; body.Children.Clear(); body.Children.Add(screen); screen.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))); }
     static void Pop(FrameworkElement e, double from, int ms, double turn)
@@ -300,6 +305,24 @@ class Win : Window
         on.Setters.Add(new Setter(Border.BackgroundProperty, Blue, "f")); on.Setters.Add(new Setter(HorizontalAlignmentProperty, HorizontalAlignment.Right, "k")); t.Triggers.Add(on); return t;
     }
     // ---------- The helper (optional): warning first, then the login, then on ----------
+    // "Are you sure?" before logging out: the login is removed and has to be copied from Roblox again
+    void ConfirmLogOut()
+    {
+        tall = true;
+        Show(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(60, 0, 60, 40), Children = {
+            T("Are you sure?", 22, true, Ink, new Thickness(0, 0, 0, 8), TextAlignment.Center),
+            T("Logging out removes your saved login. To log back in, you'll have to copy your Roblox login cookie again.", 14, false, Quiet, new Thickness(0, 0, 0, 20), TextAlignment.Center),
+            new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Children = { Btn("Cancel", false, HelperScreen), new Border { Width = 10 }, Btn("Log Out", true, () => { Helper.LogOut(); HelperScreen(); }) } } } });
+    }
+    // "Are you sure?" before stopping the helper completely (still logged in; it starts again when Roblarx opens)
+    void ConfirmClose()
+    {
+        tall = true;
+        Show(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(60, 0, 60, 40), Children = {
+            T("Are you sure?", 22, true, Ink, new Thickness(0, 0, 0, 8), TextAlignment.Center),
+            T("This stops the helper completely, so no stats or notifications until it runs again. You stay logged in. It starts again when you open Roblarx" + (Tray.StartsWithWindows ? " or restart your PC." : "."), 14, false, Quiet, new Thickness(0, 0, 0, 20), TextAlignment.Center),
+            new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Children = { Btn("Cancel", false, HelperScreen), new Border { Width = 10 }, Btn("Close Helper Menu", true, () => { Tray.Stop(); Close(); }) } } } });
+    }
     string shotAccount; // pictures only: shows the "helper is on" screen with a made-up name
     public void HelperScreen()
     {
@@ -333,12 +356,12 @@ class Win : Window
             list.Children.Add(speedRow);
             row("Windows notifications", "When people you picked join a game or get on", sw(Helper.Pref("notify", true), v => Helper.SetPref("notify", v)));
             row("Start with Windows", "Keeps working after you restart your PC", sw(shotAccount != null || Tray.StartsWithWindows, v => Tray.StartsWithWindows = v));
-            row("Icon by the clock", "Off = it still runs, just hidden", sw(Helper.Pref("tray", true), v => Helper.SetPref("tray", v)));
+            row("System tray icon", "Off = it keeps running, just without the icon", sw(Helper.Pref("tray", true), v => Helper.SetPref("tray", v)));
             row("Start with the helper menu open", "Off = the app opens on the main menu", sw(Helper.Pref("openHelper", true), v => Helper.SetPref("openHelper", v)));
             Show(new StackPanel { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(36, 4, 36, 20), Children = {
                 T("The helper is on", 22, true, Ink, new Thickness(0, 0, 0, 4), TextAlignment.Center),
                 T(who == "" ? "Signed in" : "Signed in as " + who, 15, true, C("#8fb0ff"), new Thickness(0, 0, 0, 10), TextAlignment.Center),
-                new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 16), Children = { Btn("Turn it off", false, () => { Tray.TurnOff(); Manage(); }), new Border { Width = 8 }, Btn("Change login", false, () => { Helper.ForgetLogin(); HelperScreen(); }), new Border { Width = 8 }, Btn("Log out", false, () => { Helper.LogOut(); HelperScreen(); }) } },
+                new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 16), Children = { Btn("Change login", false, () => { Helper.ForgetLogin(); HelperScreen(); }), new Border { Width = 8 }, Btn("Log Out", false, ConfirmLogOut), new Border { Width = 8 }, Btn("Close Helper Menu", false, ConfirmClose) } },
                 T("Helper settings", 13, true, Quiet, new Thickness(2, 0, 0, 6)),
                 Box(list, new Thickness(0)) } });
             backSlot.Child = Btn("← Main menu", false, Manage);
@@ -388,7 +411,7 @@ class Win : Window
         shotFound = new Core.AppRelease { Version = new Version(1, 4, 0) }; Manage(); snap("6b-update-ready", 700); shotFound = null;
         foreach (var pair in new[] { Tuple.Create(shotTip, "6c-update-info"), Tuple.Create(shotExtTip, "6d-extension-info") }) { var tt = pair.Item1; var tip = new Border { Background = C("#2b2e35"), BorderBrush = Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 10, 12, 10) };
           if (tt.Parent is ToolTip) ((ToolTip)tt.Parent).Content = null; tip.Child = tt; tip.Measure(new Size(400, 1000)); tip.Arrange(new Rect(tip.DesiredSize)); tip.UpdateLayout();
-          var b = new RenderTargetBitmap((int)(tip.ActualWidth * 1.5), (int)(tip.ActualHeight * 1.5), 144, 144, PixelFormats.Pbgra32); b.Render(tip); var p = new PngBitmapEncoder(); p.Frames.Add(BitmapFrame.Create(b)); using (var s = File.Create(System.IO.Path.Combine(dir, pair.Item2 + ".png"))) p.Save(s); } HelperScreen(); snap("8-helper", 700); shotAccount = "Ari (@ari_plays)"; HelperScreen(); snap("9-helper-on", 700); shotAccount = null; Remove(); snap("7-remove", 500); Close();
+          var b = new RenderTargetBitmap((int)(tip.ActualWidth * 1.5), (int)(tip.ActualHeight * 1.5), 144, 144, PixelFormats.Pbgra32); b.Render(tip); var p = new PngBitmapEncoder(); p.Frames.Add(BitmapFrame.Create(b)); using (var s = File.Create(System.IO.Path.Combine(dir, pair.Item2 + ".png"))) p.Save(s); } HelperScreen(); snap("8-helper", 700); shotAccount = "Ari (@ari_plays)"; HelperScreen(); snap("9-helper-on", 700); shotAccount = null; ConfirmLogOut(); snap("9b-logout", 500); ConfirmClose(); snap("9c-close", 500); Remove(); snap("7-remove", 500); Close();
     }
 }
 

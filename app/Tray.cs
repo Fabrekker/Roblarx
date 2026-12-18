@@ -1,4 +1,4 @@
-// The helper in the tray: a small Roblarx icon (right-click: pause, change login, quit) and Roblarx notifications.
+// The helper in the system tray: a small Roblarx icon (click: the helper menu; right-click: pause, change login, log out, quit) and Roblarx notifications.
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -46,6 +46,15 @@ static class Tray
         Helper.ForgetLogin(); Helper.Status(false, "turned off"); Helper.Note("turned off, login forgotten");
     }
 
+    // "Close Helper Menu": stops the helper until Roblarx is opened again (the login stays)
+    public static void Stop()
+    {
+        try { using (var stop = EventWaitHandle.OpenExisting("Roblarx-helper-stop-" + Folder())) stop.Set(); } catch { }
+        Helper.Note("closed (still logged in)");
+    }
+    // Roblarx opened while the helper is on but not running (closed earlier): start it again
+    public static void StartIfStopped() { if (Enabled && Helper.HasLogin && !Running) try { Process.Start(new ProcessStartInfo(App, "--helper") { UseShellExecute = false }); } catch { } }
+
     // After the app updated itself: a running helper stops and starts again from the new app (nothing shows up)
     public static void Restart()
     {
@@ -65,6 +74,8 @@ static class Tray
         var icon = new WinForms.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Process.GetCurrentProcess().MainModule.FileName), Text = "Roblarx helper", Visible = Helper.Pref("tray", true) };
         DateTime shownFor = DateTime.MinValue; // icon off: it only shows while a notification is up
         string clickTo = null;
+        // Clicking the icon opens the helper menu
+        icon.MouseClick += (o, e) => { if (e.Button == WinForms.MouseButtons.Left) try { Process.Start(new ProcessStartInfo(App, "--helper-setup") { UseShellExecute = false }); } catch { } };
         icon.BalloonTipClicked += (o, e) => { if (clickTo != null) Process.Start(new ProcessStartInfo("https://www.roblox.com/users/" + clickTo + "/profile") { UseShellExecute = true }); };
         var menu = new WinForms.ContextMenuStrip();
         var state = new WinForms.ToolStripMenuItem("Roblarx helper: checking") { Enabled = false };
@@ -73,8 +84,8 @@ static class Tray
         pause.Click += (o, e) => { paused = !paused; Helper.paused = paused; pause.Text = paused ? "Resume" : "Pause"; try { if (paused) File.WriteAllText(Path.Combine(Helper.Dir, "paused"), ""); else File.Delete(Path.Combine(Helper.Dir, "paused")); } catch { } };
         menu.Items.Add(state); menu.Items.Add(new WinForms.ToolStripSeparator()); menu.Items.Add(pause);
         menu.Items.Add("Change login...", null, (o, e) => Process.Start(new ProcessStartInfo(App, "--helper-setup") { UseShellExecute = false }));
-        menu.Items.Add("Log out", null, (o, e) => Helper.LogOut());
-        menu.Items.Add("Quit until next start", null, (o, e) => stop.Set());
+        menu.Items.Add("Log Out", null, (o, e) => { if (WinForms.MessageBox.Show("Logging out removes your saved login. To log back in, you'll have to copy your Roblox login cookie again.", "Are you sure?", WinForms.MessageBoxButtons.OKCancel, WinForms.MessageBoxIcon.Question) == WinForms.DialogResult.OK) Helper.LogOut(); });
+        menu.Items.Add("Close Helper Menu", null, (o, e) => { if (WinForms.MessageBox.Show("This stops the helper completely, so no stats or notifications until it runs again. You stay logged in. It starts again when you open Roblarx.", "Are you sure?", WinForms.MessageBoxButtons.OKCancel, WinForms.MessageBoxIcon.Question) == WinForms.DialogResult.OK) stop.Set(); });
         icon.ContextMenuStrip = menu;
         var ui = new WinForms.Form { ShowInTaskbar = false, WindowState = WinForms.FormWindowState.Minimized, Opacity = 0 };
         ui.Load += (o, e) => ui.Hide();
@@ -87,7 +98,7 @@ static class Tray
         tick.Tick += (o, e) =>
         {
             if (stop.WaitOne(0)) { icon.Visible = false; WinForms.Application.Exit(); return; }
-            bool want = Helper.Pref("tray", true) || DateTime.Now < shownFor; if (icon.Visible != want) icon.Visible = want; // "Icon by the clock"
+            bool want = Helper.Pref("tray", true) || DateTime.Now < shownFor; if (icon.Visible != want) icon.Visible = want; // "System tray icon"
             state.Text = paused ? "Roblarx helper: paused" : !Helper.HasLogin ? "Roblarx helper: needs your login" : Helper.BrowserOn() ? "Roblarx helper: browser is open, standing by" : "Roblarx helper: checking";
         };
         tick.Start();

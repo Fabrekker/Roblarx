@@ -45,12 +45,18 @@
     const words = (label, hint) => [label, hint ? el("small", { text: hint }) : null];
     // The ⓘ next to a setting: hover or click it for what the setting does
     function infoButton(lines) {
-        const tip = el("div", { class: "tip", role: "tooltip", hidden: true }, lines.map(l => { const m = l.match(/github\.com\/[\w./-]+/); if (!m) return el("p", { text: l }); const [before, after] = l.split(m[0]); return el("p", {}, before, el("a", { href: `https://${m[0]}`, target: "_blank", rel: "noopener", text: m[0] }), after); }));
+        // Each point: a bold lead-in ("Speed:") and the rest; web addresses become links
+        const linked = t => { const m = t.match(/github\.com\/[\w./-]+/); if (!m) return [t]; const [a, z] = t.split(m[0]); return [a, el("a", { href: `https://${m[0]}`, target: "_blank", rel: "noopener", text: m[0] }), z]; };
+        const tip = el("div", { class: "tip", role: "tooltip", hidden: true }, lines.map(l => { const m = l.match(/^([^:]{2,24}[:?])\s+(.*)$/); return m ? el("p", {}, el("b", { text: m[1] }), " ", ...linked(m[2])) : el("p", {}, ...linked(l)); }));
         const b = el("button", { class: "info", type: "button", "aria-label": "What this does", "aria-expanded": "false" });
-        let pinned = false;
-        const show = on => { tip.hidden = !on; b.setAttribute("aria-expanded", String(on)); };
+        let pinned = false, later = 0;
+        const show = on => { clearTimeout(later); tip.hidden = !on; b.setAttribute("aria-expanded", String(on)); };
+        // Hover opens it; it stays while the mouse is on the (i) or on the tip itself, and only closes after a short pause (no flicker)
+        const leave = () => { if (!pinned) { clearTimeout(later); later = setTimeout(() => show(false), 180); } };
         b.addEventListener("pointerenter", () => show(true));
-        b.addEventListener("pointerleave", () => { if (!pinned) show(false); });
+        b.addEventListener("pointerleave", leave);
+        tip.addEventListener("pointerenter", () => clearTimeout(later));
+        tip.addEventListener("pointerleave", leave);
         b.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); pinned = !pinned; show(pinned); });
         document.addEventListener("click", e => { if (pinned && !tip.contains(e.target)) { pinned = false; show(false); } });
         return el("span", { class: "infowrap" }, b, tip);
@@ -102,6 +108,8 @@
             control = el("select", { "aria-label": s.label }, s.options.map(o => typeof o === "object" ? el("option", { value: o.value, text: o.label }) : el("option", { value: String(o), text: `Every ${o}${s.unit ? ` ${s.unit}` : ""}` })));
             control.value = String(settings[group][s.key]);
             control.addEventListener("change", () => { settings[group][s.key] = typeof s.default === "number" ? Number(control.value) : control.value; save(); });
+        } else if (s.type === "action") { // a button that saves something once (e.g. Reset Home layout)
+            control = el("button", { class: "btn small", type: "button", text: s.button, "aria-label": s.label, onclick: async () => { await chrome.storage.local.set(s.store); control.textContent = s.done; setTimeout(() => control.textContent = s.button, 1800); } });
         } else control = toggle(group, s.key, s.label);
         return el("div", { class: "set" }, el("label", { class: "name", for: control.id || null }, words(s.label, s.hint)), control);
     }
