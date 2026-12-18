@@ -11,7 +11,8 @@
 ## 🎮 Play together
 - **Jump in faster.** Hover a friend to see the game they're in, and join with one click.
 - **Know before you hop in.** It tells you if they're in a lobby or an AFK world, so you don't join an empty chat.
-- **Get a heads-up** when a friend you picked gets on. No spam.
+- **The bell 🔔** Hover a friend's picture and click the little bell. You'll get a notification when they hop on, so you can team up. It's off for
+  everyone until you click it, and one more click turns it off again.
 - **Your friends list, your way.** Drag, pin and search it.
 - **Catch up later.** A short activity log, handy for finding your next game to play together.
 
