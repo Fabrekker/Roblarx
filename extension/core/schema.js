@@ -66,6 +66,7 @@
             { id: "ads", tab: "website", label: "Hide ads", hint: "The big banner on Home, sponsored games and other ad spots", group: "general", toggle: "noAds", default: true,
                 settings: [{ key: "keepSponsored", type: "toggle", label: "Keep sponsored games", hint: "Small sponsored game tiles stay; the big banner and other ads still go", default: false }],
                 info: ["Hides: the Home banner, the side-menu promo and sponsored games (\"Ad\" / \"Sponsored\") on Home and in search.","Keep the small ones: turn on \"Keep sponsored games\".","Safe: it only hides them on your screen. Nothing is sent to Roblox."] },
+            { id: "activity", tab: "website", label: "Activity log", hint: "What your friends did: games, who with, when", extra: "activity" },
             { id: "site", tab: "website", label: "Theme the whole website", hint: "Your theme colors Roblox too (pick one in Look)", group: "general", toggle: "site", default: true },
             {
                 id: "alerts", tab: "settings", label: "Notifications", hint: "When people you pick join a game or get on",

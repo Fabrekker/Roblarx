@@ -50,7 +50,7 @@ static class Tray
     public static void Stop()
     {
         try { using (var stop = EventWaitHandle.OpenExisting("Roblarx-helper-stop-" + Folder())) stop.Set(); } catch { }
-        Helper.Note("closed (still logged in)");
+        if (!Helper.Pref("rememberLogin", true)) { Helper.ForgetLogin(); Helper.Note("closed, login not remembered"); } else Helper.Note("closed (still logged in)");
     }
     // Roblarx opened while the helper is on but not running (closed earlier): start it again
     public static void StartIfStopped() { if (Enabled && Helper.HasLogin && !Running) try { Process.Start(new ProcessStartInfo(App, "--helper") { UseShellExecute = false }); } catch { } }

@@ -152,7 +152,66 @@
     }
 
     async function toolPage(t) {
-        return [subTop(t.label, t.toggle ? toggle(t.group, t.toggle, t.label) : null), (t.settings || []).length ? card(...t.settings.map(s => settingRow(t.group, s))) : null, ...(t.extra === "order" ? await orderPart() : t.extra === "alertPeople" ? await alertPeoplePart() : [])];
+        return [subTop(t.label, t.toggle ? toggle(t.group, t.toggle, t.label) : null), (t.settings || []).length ? card(...t.settings.map(s => settingRow(t.group, s))) : null, ...(t.extra === "order" ? await orderPart() : t.extra === "alertPeople" ? await alertPeoplePart() : t.extra === "activity" ? await activityPart() : [])];
+    }
+
+    // A game's details from Roblox (picture, creator, playing, likes): public lookups only, cached while the popup is open
+    const gameCache = new Map();
+    function gameInfo(k) {
+        if (!k) return Promise.resolve(null);
+        if (!gameCache.has(k)) gameCache.set(k, (async () => {
+            const get = async url => { if (L.isAllowedRequest && !L.isAllowedRequest(url, "GET")) return null; const r = await fetch(url); return r.ok ? r.json() : null; };
+            const [d, t] = await Promise.all([get(`https://games.roblox.com/v1/games?universeIds=${k}`), get(`https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds=${k}&countPerUniverse=1&defaults=true&size=384x216&format=Png&isCircular=false`).catch(() => null)]);
+            const g = ((d && d.data) || [])[0]; if (!g) return null;
+            const about = (g.description || "").replace(/\s+/g, " ").trim();
+            return { name: g.name, about: about.length > 120 ? about.slice(0, 117).replace(/\s+\S*$/, "") + "..." : about, image: (((((t && t.data) || [])[0] || {}).thumbnails || [])[0] || {}).imageUrl || "" };
+        })().catch(() => null));
+        return gameCache.get(k);
+    }
+    // Activity log: like the helper's, smaller. Newest first, a header per day (with the date), 24h / 3 days / Week
+    async function activityPart() {
+        const me = await store.get("me"), id = me && me.id;
+        const all = (id && (await store.get(`activity:${id}`))) || [], cache = (id && (await store.get(`friends:${id}`))) || { list: [] };
+        const names = new Map(cache.list.map(f => [String(f.id), f.displayName || f.name || "Someone"]));
+        const ui2 = (await store.get("ui")) || {}; let hours = ui2.activityHours || 24;
+        const list = el("div", { class: "actlist" });
+        const fill = () => {
+            const from = Date.now() - hours * 3_600_000, items = all.filter(e => e.t >= from).sort((a, b) => b.t - a.t); // newest first
+            if (!items.length) return list.replaceChildren(el("p", { class: "say small", text: "Nothing yet. What your friends do shows up here (also what the Helper saw while the browser was closed)." }));
+            let day = ""; const rows = [];
+            for (const e of items) {
+                const d = new Date(e.t), today = new Date().toDateString(), y = new Date(Date.now() - 86_400_000).toDateString();
+                const head = `${d.toDateString() === today ? "Today" : d.toDateString() === y ? "Yesterday" : d.toLocaleDateString("en-US", { weekday: "long" })}, ${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+                if (head !== day) { day = head; rows.push(el("div", { class: "actday", text: head })); }
+                const name = names.get(e.id) || "Someone", withName = e.with ? names.get(e.with) || "" : "", text = L.activityText(e, name, withName);
+                const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+                let words = [text.slice(name.length)];
+                if (e.kind === "game" && e.game && text.endsWith(e.game)) { // the game: hover for details, click to open its page
+                    const info = L.activityDetails(e, all, Date.now());
+                    const pic = el("span", { class: "actpic" }), roblox = el("span", { class: "actroblox" });
+                    const tip = el("span", { class: "acttip", role: "tooltip" }, pic, el("b", { text: e.game }), roblox, el("span", { text: info.played }), el("span", { text: `Started ${time}` }), withName ? el("span", { text: `With ${withName}` }) : null, info.link ? el("span", { class: "actlink", text: "Click to open the game page" }) : null);
+                    const g = el(info.link ? "a" : "span", { class: "actgame", ...(info.link ? { href: info.link, target: "_blank", rel: "noopener" } : {}) }, e.game, tip);
+                    // floats above the list (never cut off), below the game name, or above it near the bottom; stays inside the popup
+                    let asked = false;
+                    g.addEventListener("mouseenter", () => {
+                        if (!asked && e.k) { asked = true; gameInfo(e.k).then(x => { if (!x) return; if (x.image) pic.replaceChildren(el("img", { src: x.image, alt: "" })); roblox.textContent = x.about; }); }
+                    });
+                    const place = () => { const r = g.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight; const W = document.documentElement.clientWidth; tip.style.left = `${Math.max(8, Math.min(r.left, W - w - 8))}px`; tip.style.top = `${r.bottom + h + 8 > innerHeight ? Math.max(8, r.top - h - 4) : r.bottom + 4}px`; };
+                    g.addEventListener("mouseenter", () => { g.classList.add("is-open"); place(); });
+                    pic.addEventListener("load", place, true); // the picture arrived: it got taller, keep it inside the popup
+                    g.addEventListener("mouseleave", () => g.classList.remove("is-open"));
+                    words = [text.slice(name.length, text.length - e.game.length), g];
+                }
+                rows.push(el("div", { class: "actrow" }, el("span", { class: "acttime", text: time }), el("span", {}, el("b", { text: name }), ...words), e.bell ? el("span", { class: "actbell", "aria-label": "notified", text: "🔔" }) : null));
+            }
+            list.replaceChildren(...rows);
+        };
+        const seg = el("div", { class: "seg" }, [[24, "24h"], [72, "3 days"], [168, "Week"]].map(([h, label]) => {
+            const b = el("button", { type: "button", class: h === hours ? "on" : "", text: label, onclick: () => { hours = h; store.set("ui", { ...ui2, tab, activityHours: h }); seg.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); fill(); } });
+            return b;
+        }));
+        fill();
+        return [el("div", { class: "acthead" }, seg), card(list)];
     }
 
     function lookPart() {

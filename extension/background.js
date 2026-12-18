@@ -26,12 +26,20 @@ async function checkUpdate() {
 // ---------- Play time: this is the only place that writes it, so tabs never overwrite each other ----------
 let line = Promise.resolve(), savedAt = 0;
 const memory = {}; // what's newer than the last save
+// Activity log (Website > Activity log): kept 7 days in this browser
+async function remember(me, entries) {
+    if (!entries || !entries.length) return;
+    const k = `activity:${me}`, watch = new Set((await get(`alerts:${me}`)) || []), cut = Date.now() - 7 * 86_400_000;
+    const list = ((await get(k)) || []).concat(entries.map(e => ({ ...e, bell: watch.has(e.id) }))).filter(e => e.t >= cut).slice(-1500);
+    await chrome.storage.local.set({ [k]: list });
+}
 function note(me, presence) {
     line = line.then(async () => {
         const key = `play:${me}`;
         const days = Number((((await get("settings")) || {}).general || {}).historyDays ?? 30);
         const before = memory[key] || (await get(key)), r = L.trackPlaying(before, presence, Date.now(), days);
         await alert(me, before, r.play, presence);
+        if (before) await remember(me, L.activityFrom(before, r.play, Date.now()));
         memory[key] = r.play;
         if (r.changed || Date.now() - savedAt > 60_000) { savedAt = Date.now(); await chrome.storage.local.set({ [key]: r.play }); }
     }).catch(() => { });
@@ -58,19 +66,27 @@ async function catchUp(me) { // "Catch me up": everything saved while you were a
     await chrome.storage.local.remove(k);
     if (cfg.enabled !== false && cfg.catchup === true) await chrome.storage.local.set({ [`alert:${me}`]: { kind: "missed", at: Date.now(), items: missed.slice(-12) } });
 }
-const told = {}; // id + kind -> when: the same news about the same person at most every 5 minutes
+// No spam: the same news about the same person (same game) at most every 10 minutes. Kept in session storage, so it
+// survives Brave putting this background part to sleep (that used to wipe it, e.g. right after the PC woke up)
+const TOLD_GAP = 10 * 60_000;
+const toldKey = n => `${n.id}|${n.kind}|${n.kind === "game" ? n.game || "" : ""}`;
+async function toldMap() { try { return (await chrome.storage.session.get("told")).told || {}; } catch { return {}; } }
 async function alert(me, before, after, presence) {
     const s = ((await get("settings")) || {}).alerts || {}, defaults = globalThis.RoblarxDefaults().alerts;
     const cfg = { ...defaults, ...s };
     if (cfg.enabled === false) return;
     const watch = (await get(`alerts:${me}`)) || [];
-    const news = L.alertsFrom(before, after, watch, cfg, Date.now()).filter(n => Date.now() - (told[n.id + n.kind] || 0) > 5 * 60_000);
+    const told = await toldMap(), now = Date.now();
+    const news = L.alertsFrom(before, after, watch, cfg, now).filter(n => now - (told[toldKey(n)] || 0) > TOLD_GAP && !(n.kind === "online" && now - (told[`${n.id}|game|`] || told[`${n.id}|anygame`] || 0) < TOLD_GAP));
     if (!news.length) return;
+    for (const n of news) { told[toldKey(n)] = now; if (n.kind === "game") told[`${n.id}|anygame`] = now; }
+    for (const k of Object.keys(told)) if (now - told[k] > TOLD_GAP) delete told[k];
+    try { await chrome.storage.session.set({ told }); } catch { }
     const cache = (await get(`friends:${me}`)) || { list: [] }, byId = new Map(cache.list.map(f => [String(f.id), f]));
     for (const n of news) {
-        told[n.id + n.kind] = Date.now();
         const f = byId.get(n.id) || {}, name = f.displayName || f.name || "Someone";
-        const a = { ...n, at: Date.now(), name, username: f.name || "", head: (cache.heads || {})[n.id] || "", join: L.canJoin(presence[n.id]) };
+        const w = n.with && byId.get(n.with), withName = w ? (w.displayName || w.name || "") : "";
+        const a = { ...n, at: Date.now(), name, withName, text: L.alertText(n, name, withName), username: f.name || "", head: (cache.heads || {})[n.id] || "", join: L.canJoin(presence[n.id]) };
         if (await onRoblox()) { if (cfg.page !== false) await chrome.storage.local.set({ [`alert:${me}`]: a }); continue; }
         if (cfg.catchup === true) { const k = `missed:${me}`, m = ((await get(k)) || []).filter(x => !(x.id === a.id && x.kind === a.kind)); await chrome.storage.local.set({ [k]: m.concat(a).slice(-20) }); }
         if (cfg.desktop === true && chrome.notifications) await desktop(n, a, f);
@@ -92,7 +108,7 @@ async function desktop(n, a, f) { // compact: their picture, "Ari joined Tycoon 
     const at = new Date(a.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
     chrome.notifications.create(`roblarx:${n.id}:${a.at}`, {
         type: "basic", iconUrl: icon, priority: 0,
-        title: game ? `${a.name} joined ${n.game || "a game"}` : `${a.name} is online`,
+        title: a.text || L.alertText(n, a.name, a.withName),
         message: `${f.name ? `@${f.name} · ` : ""}${at}`,
         contextMessage: "Roblarx · click to see their profile",
     });
@@ -124,6 +140,7 @@ async function helperSync() {
         const key = `play:${me.id}`, cur = memory[key] || (await get(key)) || {};
         const done = L.replayHelper(cur, r.events, picked, al, Number((s.general || {}).historyDays ?? 30));
         memory[key] = done.play; await chrome.storage.local.set({ [key]: done.play });
+        await remember(me.id, done.activity); // what the helper saw while Brave was closed
         if (al.catchup === true && done.news.length) { // "Catch me up" also covers what the helper saw
             const k = `missed:${me.id}`, byId = new Map(cache.list.map(f => [String(f.id), f])), m = (await get(k)) || [];
             const add = done.news.map(n => { const f = byId.get(n.id) || {}; return { ...n, name: f.displayName || f.name || "Someone", username: f.name || "", head: (cache.heads || {})[n.id] || "" }; });

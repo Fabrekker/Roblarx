@@ -22,7 +22,7 @@
             el("div", { class: "roblarx-alert-head" }, el("b", { text: "While you were away" }), el("button", { class: "roblarx-alert-x", type: "button", "aria-label": "Close", onclick: () => card.remove() })),
             items.slice(0, 5).map(i => el("a", { class: "roblarx-alert-line", href: `https://www.roblox.com/users/${i.id}/profile` },
                 el("span", { class: "roblarx-alert-pic is-small" }, i.head ? el("img", { src: i.head, alt: "" }) : (i.name || "?").slice(0, 1).toUpperCase()),
-                el("span", { class: "roblarx-alert-what" }, el("b", { text: i.name }), i.kind === "game" ? ` joined ${i.game || "a game"}` : " came online"),
+                el("span", { class: "roblarx-alert-what" }, el("b", { text: i.name }), " " + (i.text || L.alertText(i, i.name, i.withName)).slice(String(i.name).length + 1)),
                 el("span", { class: "roblarx-alert-when", text: new Date(i.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) }))),
             more > 0 ? el("div", { class: "roblarx-alert-sub", text: `+${more} more` }) : null);
         holder().prepend(card);
@@ -34,8 +34,8 @@
         const card = el("div", { class: "roblarx-alert", role: "status" },
             el("a", { class: "roblarx-alert-pic", href: `https://www.roblox.com/users/${a.id}/profile` }, a.head ? el("img", { src: a.head, alt: "" }) : (a.name || "?").slice(0, 1).toUpperCase()),
             el("div", { class: "roblarx-alert-text" },
-                el("div", { class: "roblarx-alert-title" }, el("b", { text: a.name }), game ? " joined a game" : " is online"),
-                el("div", { class: "roblarx-alert-sub", text: game ? (a.game || "A game (kept private)") : a.username ? `@${a.username}` : "" })),
+                el("div", { class: "roblarx-alert-title" }, el("b", { text: a.name }), " " + (a.text || L.alertText(a, a.name, a.withName)).slice(String(a.name).length + 1)),
+                el("div", { class: "roblarx-alert-sub", text: a.username ? `@${a.username}` : "" })), // the game is already in the line above
             game && a.join ? el("a", { class: "roblarx-alert-join", href: L.joinLink(a.id), text: "Join" }) : null,
             el("button", { class: "roblarx-alert-x", type: "button", "aria-label": "Close", onclick: () => close() }));
         let t;

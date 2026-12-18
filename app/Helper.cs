@@ -25,11 +25,25 @@ static class Helper
     static readonly byte[] Salt = Encoding.UTF8.GetBytes("Roblarx helper login");
 
     // ---------- The login: locked with Windows' encryption (DPAPI, this Windows user only) ----------
-    public static bool HasLogin { get { return File.Exists(P("login.bin")); } }
+    public static bool HasLogin { get { ForgetIfRestarted(); return File.Exists(P("login.bin")); } }
+    // "Remember my login" off: the login only lasts until the helper is closed or the PC restarts
+    public static long BootStamp { get { return (DateTime.UtcNow.Ticks / TimeSpan.TicksPerMinute) - (Environment.TickCount & int.MaxValue) / 60000; } } // the minute Windows started
+    static void ForgetIfRestarted()
+    {
+        if (Pref("rememberLogin", true) || !File.Exists(P("login.bin"))) return;
+        object v; long saved = Prefs().TryGetValue("loginBoot", out v) ? Convert.ToInt64(v) : 0;
+        if (Math.Abs(saved - BootStamp) > 2) { ForgetLogin(); Status(false, "logged out (PC restarted, login not remembered)"); Note("login not remembered: PC restarted"); }
+    }
+
+    // ---------- Light on memory: give back what isn't needed (keeps the helper well under 60 MB) ----------
+    [System.Runtime.InteropServices.DllImport("psapi.dll")] static extern bool EmptyWorkingSet(IntPtr process);
+    public static void Trim() { try { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); EmptyWorkingSet(System.Diagnostics.Process.GetCurrentProcess().Handle); } catch { } }
+    static long lastTrim;
 
     // ---------- The helper's own settings (helper menu), kept in prefs.json so they stay through updates ----------
     // speed: "fast" (2 s) / "normal" (5 s) / "saver" (30 s); notify, tray, openHelper: on unless turned off
     static Dictionary<string, object> Prefs() { try { return Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(P("prefs.json"))) ?? new Dictionary<string, object>(); } catch { return new Dictionary<string, object>(); } }
+    public static double PrefNum(string key, double fallback) { object v; return Prefs().TryGetValue(key, out v) && (v is int || v is double || v is decimal || v is long) ? Convert.ToDouble(v) : fallback; }
     public static bool Pref(string key, bool fallback) { object v; return Prefs().TryGetValue(key, out v) && v is bool ? (bool)v : fallback; }
     public static string Speed { get { object v; var s = Prefs().TryGetValue("speed", out v) ? Convert.ToString(v) : ""; return s == "fast" || s == "saver" ? s : "normal"; } }
     public static void SetPref(string key, object value)
@@ -41,6 +55,43 @@ static class Helper
     static readonly Random Dice = new Random();
     static int Jitter(int ms) { lock (Dice) return (int)(ms * (0.65 + 0.7 * Dice.NextDouble())); }
     static int Wait { get { var s = Speed; return Jitter(s == "fast" ? 2000 : s == "saver" ? 30000 : 5000); } }
+    // "Send test notification": one real lookup with the saved login, so you can see it really gets info.
+    // Returns the notification text, or why it couldn't.
+    public static string[] TestLookup()
+    {
+        var cookie = Login(); if (cookie == null) return new[] { "", "Not logged in", "Log in first, then try again." };
+        var cfg = Config(); var picked = cfg == null ? new List<string>() : Ids(cfg, "picked"); if (picked.Count == 0 && cfg != null) picked = Ids(cfg, "friends");
+        if (picked.Count == 0) return new[] { "", "No one to check yet", "Open Roblarx in your browser once so the helper gets your friends list." };
+        string id = picked[0], name = id; object names; if (cfg.TryGetValue("names", out names) && names is Dictionary<string, object> && ((Dictionary<string, object>)names).ContainsKey(id)) name = Convert.ToString(((Dictionary<string, object>)names)[id]);
+        string text;
+        try { text = Ask("https://presence.roblox.com/v1/presence/users", "{\"userIds\":[" + id + "]}", cookie); }
+        catch (Exception e) { return new[] { id, "Test failed", "Roblox didn't answer: " + e.Message }; }
+        var m = Json.Deserialize<Dictionary<string, object>>(text); object list; var p = m != null && m.TryGetValue("userPresences", out list) ? ((System.Collections.ArrayList)list).Cast<Dictionary<string, object>>().FirstOrDefault() : null;
+        if (p == null) return new[] { id, "Test failed", "Roblox gave an odd answer." };
+        int kind = Convert.ToInt32(p["userPresenceType"]); object where; string place = p.TryGetValue("lastLocation", out where) ? Convert.ToString(where) : "";
+        string what = kind == 2 ? "is in " + (place == "" ? "a game" : place) : kind == 1 ? "is online" : kind == 3 ? "is in Roblox Studio" : "is offline";
+        Note("test notification: worked");
+        return new[] { id, "Test: " + name + " " + what, "Roblarx helper · it's getting real info" };
+    }
+    // A game's picture + short summary for the Activity hover (public lookups only, remembered while the app is open)
+    static readonly Dictionary<string, string[]> games = new Dictionary<string, string[]>();
+    public static string[] GameInfo(string universe)
+    {
+        if (string.IsNullOrEmpty(universe) || universe == "0") return null;
+        lock (games) { string[] hit; if (games.TryGetValue(universe, out hit)) return hit; }
+        var cookie = Login(); if (cookie == null) return null;
+        try
+        {
+            var d = Json.Deserialize<Dictionary<string, object>>(Ask("https://games.roblox.com/v1/games?universeIds=" + universe, null, cookie));
+            var g = ((System.Collections.ArrayList)d["data"]).Cast<Dictionary<string, object>>().FirstOrDefault(); if (g == null) return null;
+            string about = Regex.Replace(Convert.ToString(g.ContainsKey("description") ? g["description"] : ""), @"\s+", " ").Trim();
+            if (about.Length > 120) about = Regex.Replace(about.Substring(0, 117), @"\s+\S*$", "") + "...";
+            string image = "";
+            try { var t = Json.Deserialize<Dictionary<string, object>>(Ask("https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds=" + universe + "&countPerUniverse=1&defaults=true&size=384x216&format=Png&isCircular=false", null, cookie)); var first = ((System.Collections.ArrayList)t["data"]).Cast<Dictionary<string, object>>().First(); image = Convert.ToString(((System.Collections.ArrayList)first["thumbnails"]).Cast<Dictionary<string, object>>().First()["imageUrl"]); } catch { }
+            var info = new[] { about, image }; lock (games) games[universe] = info; return info;
+        }
+        catch { return null; }
+    }
     static string Login()
     {
         try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(P("login.bin")), Salt, DataProtectionScope.CurrentUser)); } catch { return null; }
@@ -64,14 +115,14 @@ static class Helper
         string me, who = "";
         try { me = Me(c, out who); } catch (Exception e) { return "Roblox didn't accept it (" + e.Message + "). Copy it again and retry."; }
         if (me == null) return "Roblox didn't accept it. Make sure you're signed in and copy it again.";
-        KeepLogin(c); try { File.WriteAllText(P("account.txt"), who); } catch { } Note("login saved");
+        SetPref("loginBoot", BootStamp); KeepLogin(c); try { File.WriteAllText(P("account.txt"), who); } catch { } Note("login saved");
         return null;
     }
 
     // ---------- Requests: lookups only ----------
-    static readonly Regex[] Get = { new Regex(@"^users\.roblox\.com/v1/users/authenticated$"), new Regex(@"^friends\.roblox\.com/v1/users/\d+/friends/find$") };
+    static readonly Regex[] Get = { new Regex(@"^games\.roblox\.com/v1/games$"), new Regex(@"^thumbnails\.roblox\.com/v1/games/multiget/thumbnails$"), new Regex(@"^users\.roblox\.com/v1/users/authenticated$"), new Regex(@"^friends\.roblox\.com/v1/users/\d+/friends/find$") };
     static readonly Regex[] Post = { new Regex(@"^presence\.roblox\.com/v1/presence/users$"), new Regex(@"^users\.roblox\.com/v1/users$") };
-    static string csrf = ""; static DateTime pauseUntil = DateTime.MinValue;
+    static string csrf = ""; static DateTime pauseUntil = DateTime.MinValue; static int slowDowns = 0; // Roblox asked to slow down this many times in a row
     static string Ask(string url, string body, string cookie)
     {
         var u = new Uri(url);
@@ -91,6 +142,7 @@ static class Helper
                 {
                     var turned = Regex.Match(r.Headers["Set-Cookie"] ?? "", @"\.ROBLOSECURITY=([^;]+)"); // Roblox sometimes hands out a fresh login
                     if (turned.Success && turned.Groups[1].Value.Length > 100 && cookie == Login()) KeepLogin(turned.Groups[1].Value);
+                    slowDowns = 0; // Roblox is fine again
                     return rd.ReadToEnd();
                 }
             }
@@ -98,7 +150,12 @@ static class Helper
             {
                 var r = e.Response as HttpWebResponse; int code = r == null ? 0 : (int)r.StatusCode;
                 if (code == 403 && body != null && tries == 0 && !string.IsNullOrEmpty(r.Headers["x-csrf-token"])) { csrf = r.Headers["x-csrf-token"]; continue; }
-                if (code == 429) pauseUntil = DateTime.Now.AddMinutes(5);
+                if (code == 429) // wait what Roblox asks, at least 1 min, longer each time it repeats (1, 2, 4 ... 15 min); never retry right away
+                {
+                    int asked = 0; try { int.TryParse(((HttpWebResponse)e.Response).Headers["Retry-After"], out asked); } catch { }
+                    double mins = Math.Min(15, Math.Pow(2, slowDowns++)); pauseUntil = DateTime.Now.AddSeconds(Math.Max(asked, mins * 60));
+                    Note("Roblox asked to slow down: waiting " + Math.Round((pauseUntil - DateTime.Now).TotalMinutes, 1) + " min");
+                }
                 throw new Exception(code == 401 ? "signed out" : code == 0 ? "no connection" : "error " + code);
             }
         }
@@ -125,6 +182,42 @@ static class Helper
         object v; return cfg != null && cfg.TryGetValue(key, out v) && v is System.Collections.IEnumerable ? ((System.Collections.IEnumerable)v).Cast<object>().Select(Convert.ToString).Where(x => Regex.IsMatch(x, @"^\d+$")).ToList() : new List<string>();
     }
     static bool On(Dictionary<string, object> cfg, string key, bool otherwise) { object v; return cfg != null && cfg.TryGetValue(key, out v) && v is bool ? (bool)v : otherwise; }
+    // ---------- Activity (helper menu, right side): what people did, kept 30 days on this PC ----------
+    static void Remember(List<Dictionary<string, object>> changes, Dictionary<string, object> cfg, Dictionary<string, string> before, List<string[]> news)
+    {
+        try
+        {
+            var lines = new List<string>();
+            foreach (var c in changes)
+            {
+                if ((bool)c["first"]) continue;
+                string id = (string)c["id"], type = (string)c["p"], game = (string)c["n"], was; before.TryGetValue(id, out was); string wasType = (was ?? "").Split('|')[0];
+                string host = type == "2" ? HostOf(id, before, cfg) : null, g = game != "" ? game : "a game";
+                string what = type == "2" ? (host != null ? (wasType == "0" ? "is on, joined " : "joined ") + host + " in " + g : (wasType == "0" ? "is on, playing " : "joined ") + g) : type == "1" ? (wasType == "2" ? "left their game" : "is online") : type == "3" ? "is in Roblox Studio" : "went offline";
+                var bell = news.FirstOrDefault(n => n[0] == id);
+                var row = new Dictionary<string, object> { { "t", Now() }, { "id", id }, { "name", NameOf(cfg, id) }, { "what", what }, { "bell", bell != null } };
+                if (type == "2") { row["game"] = g; row["pl"] = Convert.ToString(c["pl"]); row["k"] = Convert.ToString(c["k"]); if (host != null) row["with"] = host; } // for the hover details in Activity
+                lines.Add(Json.Serialize(row));
+            }
+            if (lines.Count > 0) File.AppendAllLines(P("activity.jsonl"), lines);
+            var fi = new FileInfo(P("activity.jsonl")); // keep it small: only the last 30 days
+            if (fi.Exists && fi.Length > 2 << 20) { long cut = Now() - 30L * 86400000; File.WriteAllLines(P("activity.jsonl"), File.ReadAllLines(P("activity.jsonl")).Where(l => { try { return Convert.ToInt64(Json.Deserialize<Dictionary<string, object>>(l)["t"]) >= cut; } catch { return false; } })); }
+        }
+        catch { }
+    }
+    public static List<Dictionary<string, object>> Activity(int hours)
+    {
+        var list = new List<Dictionary<string, object>>(); long from = Now() - hours * 3600000L;
+        try { foreach (var l in File.ReadLines(P("activity.jsonl"))) { try { var d = Json.Deserialize<Dictionary<string, object>>(l); if (Convert.ToInt64(d["t"]) >= from) list.Add(d); } catch { } } } catch { }
+        list.Reverse(); return list.Take(400).ToList();
+    }
+    // A friend who was already in the server this person just joined (for "Kai joined Ari in <game>"), or null
+    static string HostOf(string id, Dictionary<string, string> before, Dictionary<string, object> cfg)
+    {
+        string now; if (!last.TryGetValue(id, out now)) return null; var p = now.Split('|'); if (p.Length < 3 || p[0] != "2" || p[2] == "") return null;
+        foreach (var kv in before) { if (kv.Key == id) continue; var q = kv.Value.Split('|'); string cur; if (q.Length >= 3 && q[0] == "2" && q[2] == p[2] && last.TryGetValue(kv.Key, out cur) && cur == kv.Value) return NameOf(cfg, kv.Key); }
+        return null;
+    }
     static string NameOf(Dictionary<string, object> cfg, string id)
     {
         object n; var names = cfg != null && cfg.TryGetValue("names", out n) ? n as Dictionary<string, object> : null; object v;
@@ -144,8 +237,19 @@ static class Helper
 
     // ---------- One check: who's online / in which game; changes go into the log ----------
     static readonly Dictionary<string, string> last = new Dictionary<string, string>(); // id -> "type|universe|server"
+    static readonly Dictionary<string, long> toldAt = new Dictionary<string, long>(); static long lastCheck; // no-spam guards
     static bool loaded;
     static readonly Dictionary<string, long> seenAt = new Dictionary<string, long>(); // id -> when we last saw them (so time in between counts)
+    // One full round, exactly like the running helper does it (used by the automatic checks): look up, decide the
+    // notifications, write Activity. Returns the notification texts.
+    public static List<string> Cycle(IEnumerable<string> ids)
+    {
+        Check(new string[0]); // loads what it saw before
+        var cfg = Config(); var before = new Dictionary<string, string>(last);
+        var ch = Check(ids); if (ch == null || cfg == null) return new List<string>();
+        var news = News(ch, cfg, before).ToList(); Remember(ch, cfg, before, news);
+        return news.Select(n => n[1]).ToList();
+    }
     public static List<Dictionary<string, object>> Check(IEnumerable<string> ids)
     {
         string cookie = Login();
@@ -184,7 +288,12 @@ static class Helper
             string id = (string)c["id"]; if (!picked.Contains(id) || (bool)c["first"]) continue;
             string was; before.TryGetValue(id, out was); string wasType = (was ?? "").Split('|')[0], type = (string)c["p"];
             string name = NameOf(cfg, id);
-            if (type == "2" && wasType != "2" && On(cfg, "game", true)) yield return new[] { id, name + " joined " + ((string)c["n"] != "" ? (string)c["n"] : "a game"), "game" };
+            string game = (string)c["n"] != "" ? (string)c["n"] : "a game";
+            bool wantGame = On(cfg, "game", true), wantOnline = On(cfg, "online", true); // your switches in Roblarx (Settings > Notifications)
+            string host = type == "2" ? HostOf(id, before, cfg) : null; // "joined Ari in <game>"
+            if (type == "2" && wasType == "0" && wantGame && wantOnline) yield return new[] { id, name + (host != null ? " is on, joined " + host + " in " + game : " is on, playing " + game), "game" }; // straight into a game: both in one
+            else if (type == "2" && wasType != "2" && wantGame) yield return new[] { id, name + (host != null ? " joined " + host + " in " + game : " joined " + game), "game" };
+            else if (type == "2" && wasType == "0" && wantOnline) yield return new[] { id, name + " is online", "online" };
             else if (wasType == "0" && type != "0" && On(cfg, "online", true)) yield return new[] { id, name + " is online", "online" };
         }
     }
@@ -198,18 +307,22 @@ static class Helper
         while (!stopping())
         {
             var cfg = Config();
-            if (cfg != null && HasLogin && !BrowserOn() && !paused) // the browser open = Roblarx does it all; the helper stands by
+            if (cfg != null && HasLogin && !BrowserOn() && !paused && DateTime.Now >= pauseUntil) // the browser open = Roblarx does it all; the helper stands by. Roblox asked to wait = no lookups at all until then
             {
                 var picked = Ids(cfg, "picked"); bool all = Now() > nextAll;
                 var ids = all ? Ids(cfg, "friends") : picked;
-                if (all) nextAll = Now() + Jitter(120000); // everyone: about every 2 minutes (1.3 to 2.7)
+                if (all) nextAll = Now() + Jitter(300000); // everyone: about every 5 minutes (3.25 to 6.75), light on Roblox
                 if (ids.Count > 0)
                 {
                     var before = new Dictionary<string, string>(last);
                     var ch = Check(ids);
-                    if (ch != null && Pref("notify", true)) foreach (var n in News(ch, cfg, before)) notify(n); // "Windows notifications" in the helper menu
+                    bool woke = lastCheck > 0 && Now() - lastCheck > 180000; lastCheck = Now(); // the PC slept / was busy: this check only refreshes, it doesn't announce old changes
+                    var news = ch == null || woke ? new List<string[]>() : News(ch, cfg, before).Where(n => { string k = n[0] + "|" + n[2] + "|" + n[1]; long t; if (toldAt.TryGetValue(k, out t) && Now() - t < 600000) return false; toldAt[k] = Now(); return true; }).ToList(); // the same news at most every 10 min
+                    if (ch != null) Remember(ch, cfg, before, news); // the helper menu's Activity list
+                    if (Pref("notify", true)) foreach (var n in news) notify(n); // "Windows notifications" in the helper menu
                 }
             }
+            if (Now() - lastTrim > 60000) { lastTrim = Now(); Trim(); } // about every minute
             for (int i = 0, n = Wait / 100; i < n && !stopping(); i++) Thread.Sleep(100); // check speed from the helper menu (2 s / 5 s / 30 s)
         }
     }

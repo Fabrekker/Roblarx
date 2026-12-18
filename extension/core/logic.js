@@ -193,17 +193,29 @@
     // The helper's log, read back in: each change in time order, skipping anything older than what we already know
     // (the browser's own checks win), so the two can never mix each other up.
     L.replayHelper = function (play, events, picked, opts, keepDays = 30) {
-        let out = play || {}; const news = [];
-        for (const e of (events || []).slice().sort((a, b) => a.t - b.t)) {
-            const id = String(e.id), have = out[id];
-            if (!/^\d+$/.test(id) || !e.t || (have && have.s >= e.t)) continue;
-            const p = { userId: Number(id), userPresenceType: Number(e.p) || 0, universeId: Number(e.k) || null, gameId: e.g || null, lastLocation: e.n || "", rootPlaceId: Number(e.pl) || null };
-            // the helper saw their old status until e.prev: count that time (it checks every 2 minutes or faster)
-            if (have && e.prev > have.s && e.prev < e.t) out = { ...out, [id]: { ...have, s: e.prev } };
-            const before = out; out = L.trackPlaying(out, { [id]: p }, e.t, keepDays).play;
-            for (const n of L.alertsFrom(before, out, picked || [], opts || {}, e.t)) news.push({ ...n, at: e.t });
+        let out = play || {}; const news = [], activity = [];
+        // Everyone the helper saw in the same check goes in together (and friends already in that server are counted),
+        // so "Played With" works for time the helper tracked too
+        const sorted = (events || []).slice().filter(e => /^\d+$/.test(String(e.id)) && e.t).sort((a, b) => a.t - b.t), batches = [];
+        for (const e of sorted) { const last = batches[batches.length - 1]; if (last && e.t - last.t <= 3000) last.list.push(e); else batches.push({ t: e.t, list: [e] }); }
+        for (const { list } of batches) {
+            const t = list[list.length - 1].t, presence = {};
+            for (const e of list) {
+                const id = String(e.id), have = out[id];
+                if (have && have.s >= e.t) continue;
+                // the helper saw their old status until e.prev: count that time (it checks every 2 minutes or faster)
+                if (have && e.prev > have.s && e.prev < e.t) out = { ...out, [id]: { ...have, s: e.prev } };
+                presence[id] = { userId: Number(id), userPresenceType: Number(e.p) || 0, universeId: Number(e.k) || null, gameId: e.g || null, lastLocation: e.n || "", rootPlaceId: Number(e.pl) || null };
+            }
+            if (!Object.keys(presence).length) continue;
+            const servers = new Set(Object.values(presence).map(p => p.gameId).filter(Boolean));
+            for (const [id, r] of Object.entries(out)) // friends already in one of those servers: still there, and they count as "with"
+                if (!presence[id] && r && r.v === "game" && r.g && servers.has(r.g)) presence[id] = { userId: Number(id), userPresenceType: 2, universeId: Number(r.k) || null, gameId: r.g, lastLocation: r.n || "", rootPlaceId: Number(r.pl) || null };
+            const before = out; out = L.trackPlaying(out, presence, t, keepDays).play;
+            activity.push(...L.activityFrom(before, out, t).filter(a => list.some(e => String(e.id) === a.id)));
+            for (const n of L.alertsFrom(before, out, (picked || []).filter(id => list.some(e => String(e.id) === String(id))), opts || {}, t)) news.push({ ...n, at: t });
         }
-        return { play: out, news };
+        return { play: out, news, activity };
     };
     // Notifications: who just joined a game or came online, among the people you picked. Only real changes we saw
     // happen (their status a few minutes ago is known), so opening the browser never sends a burst of old news.
@@ -212,10 +224,48 @@
         for (const id of watch || []) {
             const a = after && after[id], b = before && before[id];
             if (!a || !b || !b.v || now - b.s > GAP) continue;
-            if (a.v === "game" && b.v !== "game" && opts.game !== false) out.push({ id, kind: "game", game: a.n || "" });
-            else if (b.v === "offline" && a.v !== "offline" && opts.online !== false) out.push({ id, kind: "online" });
+            // Follows your switches: both on + straight from offline into a game = one "is on, playing <game>";
+            // game only = "joined <game>"; online only = "is online"
+            const game = opts.game !== false, online = opts.online !== false, fromOff = b.v === "offline";
+            // "joined Ari in <game>": a friend who was already in that same server
+            const host = a.v === "game" && a.g ? (a.w || []).find(m => m !== id && before && before[m] && before[m].v === "game" && before[m].g === a.g) : null;
+            if (a.v === "game" && b.v !== "game" && game) out.push({ id, kind: "game", game: a.n || "", on: fromOff && online, ...(host ? { with: String(host) } : {}) });
+            else if (fromOff && a.v !== "offline" && online) out.push({ id, kind: "online" });
         }
         return out;
+    };
+    // Activity log: what changed between two snapshots (game / who with / online / offline / left a game)
+    L.activityFrom = function (before, after, now) {
+        const out = [];
+        for (const [id, a] of Object.entries(after || {})) {
+            const b = before && before[id]; if (!a || !b || !b.v || !a.v) continue;
+            if (a.v === "game" && (b.v !== "game" || b.g !== a.g)) {
+                const host = a.g ? (a.w || []).find(m => m !== id && before[m] && before[m].v === "game" && before[m].g === a.g) : null;
+                out.push({ t: now, id, kind: "game", game: a.n || "", pl: a.pl || "", k: a.k || "", on: b.v === "offline", ...(host ? { with: String(host) } : {}) });
+            } else if (b.v === "game" && a.v === "online") out.push({ t: now, id, kind: "left" });
+            else if (b.v === "offline" && a.v === "online") out.push({ t: now, id, kind: "online" });
+            else if (b.v !== "offline" && a.v === "offline") out.push({ t: now, id, kind: "offline" });
+            else if (a.v === "studio" && b.v !== "studio") out.push({ t: now, id, kind: "studio" });
+        }
+        return out;
+    };
+    // Hovering a game in the log: how long that session lasted (until their next change), when it started, who with
+    L.activityDetails = function (e, all, now) {
+        const next = (all || []).filter(x => x.id === e.id && x.t > e.t).sort((a, b) => a.t - b.t)[0];
+        const mins = Math.max(1, Math.round(((next ? next.t : now) - e.t) / 60_000));
+        const long = mins < 60 ? `~${mins} min` : `~${Math.round(mins / 6) / 10} h`;
+        return { played: next ? `Played ${long}` : `Playing for ${long} so far`, link: e.pl ? `https://www.roblox.com/games/${e.pl}` : "" };
+    };
+    L.activityText = function (e, name, withName) {
+        if (e.kind === "game" || e.kind === "online") return L.alertText(e, name, withName);
+        return `${name} ${e.kind === "left" ? "left their game" : e.kind === "studio" ? "is in Roblox Studio" : "went offline"}`;
+    };
+    // The words of a notification: "Ari is online" / "Kai joined Tycoon Life" / "Kai joined Ari in Tycoon Life" / "Kai is on, playing Tycoon Life"
+    L.alertText = function (n, name, withName) {
+        if (n.kind !== "game") return `${name} is online`;
+        const g = n.game || "a game";
+        if (withName) return n.on ? `${name} is on, joined ${withName} in ${g}` : `${name} joined ${withName} in ${g}`;
+        return n.on ? `${name} is on, playing ${g}` : `${name} joined ${g}`;
     };
     // "Today, 3:12 PM" / "Yesterday, 11:40 PM" / "Dec 15, 9:03 PM"
     L.whenText = function (t, now) {

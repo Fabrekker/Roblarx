@@ -39,6 +39,7 @@ static class App
             if (mode == "--switch") { Core.AutoUpdates = !Core.AutoUpdates; Console.WriteLine(Core.AutoUpdates ? "ON" : "OFF"); return 0; }
             if (mode == "--uninstall") { Tray.TurnOff(); Core.Uninstall(); return 0; }
             if (mode == "--helper") return Tray.RunTray();
+            if (mode == "--helper-cycle") { foreach (var n in Helper.Cycle(args.Skip(1).Where(a => System.Text.RegularExpressions.Regex.IsMatch(a, @"^\d+$")))) Console.WriteLine("NEWS: " + n); return 0; } // one round, for the automatic checks
             if (mode == "--status") { Console.WriteLine("folder=" + Core.Folder + "\nme=" + System.Reflection.Assembly.GetExecutingAssembly().Location + "\nhelperOn=" + Tray.Enabled + "\nhasLogin=" + Helper.HasLogin + "\naccount=" + Helper.Account + "\nrunning=" + Tray.Running + "\nsetUp=" + Core.IsSetUp()); return 0; } // what the app sees (for fixing problems)
             if (mode == "--helper-login") { var why = Helper.SetLogin(Console.In.ReadLine()); Console.WriteLine(why ?? "saved: " + Helper.Account); return why == null ? 0 : 1; } // reads the login from input, never from the command line
             if (mode == "--helper-check") { var c = Helper.Check(args.Skip(1).Where(a => System.Text.RegularExpressions.Regex.IsMatch(a, @"^\d+$"))); Console.WriteLine(c == null ? "failed" : c.Count + " changes"); return 0; }
@@ -54,6 +55,7 @@ static class App
         var win = new Win();
         if (shots != null) { win.Shots(shots); return 0; }
         if (mode == "--helper-setup") win.Loaded += (o, e) => win.HelperScreen();
+        if (mode == "--idle-test") { win.ShowInTaskbar = false; win.WindowStartupLocation = WindowStartupLocation.Manual; win.Left = -5000; win.Top = -5000; win.ShowActivated = false; var quit = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(45) }; quit.Tick += (o, e) => win.Close(); quit.Start(); } // memory check: the window sits open off-screen for 45 s
         new Application().Run(win);
         return 0;
     }
@@ -80,8 +82,9 @@ class Win : Window
         backSlot = new Border { Margin = new Thickness(18, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
         var inside = new DockPanel(); DockPanel.SetDock(bar, Dock.Top); DockPanel.SetDock(backSlot, Dock.Top); inside.Children.Add(bar); inside.Children.Add(backSlot); inside.Children.Add(body);
         // the same look as the Roblarx popup: a rounded frame on a darker edge
-        Content = new Border { Margin = new Thickness(14), CornerRadius = new CornerRadius(20), Background = Edge, Padding = new Thickness(7), Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 3, Opacity = .5 },
+        Content = new Border { LayoutTransform = new ScaleTransform(Size, Size), Margin = new Thickness(14), CornerRadius = new CornerRadius(20), Background = Edge, Padding = new Thickness(7), Effect = new DropShadowEffect { BlurRadius = 22, ShadowDepth = 3, Opacity = .5 },
             Child = new Border { CornerRadius = new CornerRadius(14), Background = Page, BorderBrush = Line, BorderThickness = new Thickness(1), Child = inside } };
+        var trim = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) }; trim.Tick += (o, e) => { Helper.Trim(); trim.Interval = TimeSpan.FromSeconds(20); }; trim.Start(); // light on memory while open
         bool here = false; try { here = Core.IsSetUp(); } catch { }
         // "Start with the helper menu open" (on by default): straight to the helper menu when the helper is on
         if (here && shotsMode == null) Tray.StartIfStopped(); // closed earlier with "Close Helper Menu": opening Roblarx starts it again
@@ -114,7 +117,9 @@ class Win : Window
     bool tall; // the helper's screen has more to say
     public static string shotsMode; // set while taking pictures (never starts the helper then)
     Border backSlot; // "← Main menu", top left, on the helper menu
-    void Show(UIElement screen) { if (backSlot != null) backSlot.Child = null; Height = tall ? 600 : 470; tall = false; body.Children.Clear(); body.Children.Add(screen); screen.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))); }
+    bool tallest; // the helper menu has the most rows
+    const double Size = 0.88; // the whole window, scaled down evenly so it isn't big on screen
+    void Show(UIElement screen) { if (backSlot != null) backSlot.Child = null; Height = Math.Round((tallest ? 720 : tall ? 600 : 470) * Size); Width = Math.Round((tallest ? 880 : 600) * Size); tall = false; tallest = false; body.Children.Clear(); body.Children.Add(screen); screen.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))); }
     static void Pop(FrameworkElement e, double from, int ms, double turn)
     {
         var s = new ScaleTransform(1, 1); var r = new RotateTransform(0); e.RenderTransformOrigin = new Point(.5, .5); e.RenderTransform = new TransformGroup { Children = { s, r } };
@@ -327,8 +332,86 @@ class Win : Window
         tall = true;
         Show(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(60, 0, 60, 40), Children = {
             T("Are you sure?", 22, true, Ink, new Thickness(0, 0, 0, 8), TextAlignment.Center),
-            T("This stops the helper completely, so no stats or notifications until it runs again. You stay logged in. It starts again when you open Roblarx" + (Tray.StartsWithWindows ? " or restart your PC." : "."), 14, false, Quiet, new Thickness(0, 0, 0, 20), TextAlignment.Center),
+            T("This stops the helper completely, so no stats or notifications until it runs again. " + (Helper.Pref("rememberLogin", true) ? "You stay logged in." : "Your login is forgotten (Remember my login is off).") + " It starts again when you open Roblarx" + (Tray.StartsWithWindows ? " or restart your PC." : "."), 14, false, Quiet, new Thickness(0, 0, 0, 20), TextAlignment.Center),
             new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Children = { Btn("Cancel", false, HelperScreen), new Border { Width = 10 }, Btn("Close Helper Menu", true, () => { Tray.Stop(); Close(); }) } } } });
+    }
+    // One real lookup, shown as a real Windows notification (and written under the button)
+    void SendTest(TextBlock said)
+    {
+        said.Text = "Checking with Roblox..."; said.Foreground = Quiet;
+        new Thread(() =>
+        {
+            var r = Helper.TestLookup();
+            Dispatcher.Invoke(() =>
+            {
+                bool ok = r[1].StartsWith("Test:"); said.Text = ok ? "Sent: " + r[1].Substring(6) : r[1] + ": " + r[2]; said.Foreground = ok ? C("#7ee2a8") : C("#ff8a80");
+                var icon = new System.Windows.Forms.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName), Visible = true, Text = "Roblarx" };
+                icon.ShowBalloonTip(6000, r[1], r[2], System.Windows.Forms.ToolTipIcon.None);
+                var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(9) }; t.Tick += (o, e) => { t.Stop(); icon.Visible = false; icon.Dispose(); }; t.Start();
+            });
+        }) { IsBackground = true }.Start();
+    }
+    // The Activity list on the right of the helper menu: what people did, newest first, for the time you pick
+    List<Dictionary<string, object>> shotActivity; // pictures only
+    UIElement ActivityPanel()
+    {
+        var rows = new StackPanel();
+        var pick = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var segs = new List<ToggleButton>();
+        Action fill = null;
+        foreach (var o in new[] { new object[] { 24, "24h" }, new object[] { 72, "3 days" }, new object[] { 168, "Week" } })
+        {
+            var b = new ToggleButton { Content = o[1], Tag = o[0], IsChecked = Helper.PrefNum("activityHours", 24) == Convert.ToDouble(o[0]), Template = SegLook(segs.Count == 0, (int)o[0] == 168), Cursor = Cursors.Hand, Foreground = Ink, FontSize = 12, FontWeight = FontWeights.SemiBold };
+            b.Click += (x, e) => { Helper.SetPref("activityHours", (int)b.Tag); foreach (var y in segs) y.IsChecked = y == b; fill(); };
+            segs.Add(b); pick.Children.Add(b);
+        }
+        fill = () =>
+        {
+            rows.Children.Clear();
+            int hours = (int)Helper.PrefNum("activityHours", 24);
+            var items = shotActivity ?? Helper.Activity(hours);
+            if (items.Count == 0) { rows.Children.Add(T("Nothing yet. Activity shows up here while the helper is running (the browser closed).", 12.5, false, Quiet, new Thickness(4, 6, 4, 0))); return; }
+            string day = null;
+            foreach (var a in items)
+            {
+                var when = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(Convert.ToDouble(a["t"])).ToLocalTime();
+                string d = (when.Date == DateTime.Today ? "Today" : when.Date == DateTime.Today.AddDays(-1) ? "Yesterday" : when.ToString("dddd")) + ", " + when.ToString("MMM d"); // a new header at 12 AM each day, with the date
+                if (d != day) { day = d; rows.Children.Add(T(d, 12, true, Quiet, new Thickness(2, rows.Children.Count == 0 ? 0 : 10, 0, 4))); }
+                bool bell = a.ContainsKey("bell") && (bool)a["bell"];
+                var line = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13, Foreground = Ink, Margin = new Thickness(2, 3, 2, 3) };
+                line.Inlines.Add(new System.Windows.Documents.Run(when.ToString("h:mm tt") + "  ") { Foreground = Quiet, FontSize = 12 });
+                line.Inlines.Add(new System.Windows.Documents.Run(Convert.ToString(a["name"])) { FontWeight = FontWeights.SemiBold });
+                string what = Convert.ToString(a["what"]), game = a.ContainsKey("game") ? Convert.ToString(a["game"]) : "";
+                if (game != "" && what.EndsWith(game))
+                {
+                    // the game: hover for details (how long, when, who with), click to open its page
+                    var after = items.Where(x => Convert.ToString(x["id"]) == Convert.ToString(a["id"]) && Convert.ToDouble(x["t"]) > Convert.ToDouble(a["t"])).OrderBy(x => Convert.ToDouble(x["t"])).FirstOrDefault();
+                    double mins = Math.Max(1, Math.Round(((after != null ? Convert.ToDouble(after["t"]) : (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds) - Convert.ToDouble(a["t"])) / 60000));
+                    string howLong = mins < 60 ? "~" + mins + " min" : "~" + Math.Round(mins / 6) / 10 + " h";
+                    var pic = new Image { Width = 200, Height = 112, Stretch = Stretch.UniformToFill, Margin = new Thickness(0, 0, 0, 6), Visibility = Visibility.Collapsed };
+                    var summary = new TextBlock { FontSize = 11.5, Foreground = Quiet, TextWrapping = TextWrapping.Wrap, MaxWidth = 200, Margin = new Thickness(0, 2, 0, 4), Visibility = Visibility.Collapsed };
+                    var tip = new StackPanel { MaxWidth = 210, Children = { pic, T(game, 13, true, Ink, new Thickness(0)), summary, T(after != null ? "Played " + howLong : "Playing for " + howLong + " so far", 12, false, Ink, new Thickness(0, 2, 0, 0)), T("Started " + when.ToString("h:mm tt"), 12, false, Quiet, new Thickness(0)) } };
+                    if (a.ContainsKey("with")) tip.Children.Add(T("With " + Convert.ToString(a["with"]), 12, false, Quiet, new Thickness(0)));
+                    string pl = a.ContainsKey("pl") ? Convert.ToString(a["pl"]) : "";
+                    if (pl != "" && pl != "0") tip.Children.Add(T("Click to open the game page", 12, false, C("#8fb0ff"), new Thickness(0, 2, 0, 0)));
+                    var tt = new ToolTip { Content = tip, Background = C("#2b2e35"), BorderBrush = Line, Padding = new Thickness(10, 8, 10, 8) };
+                    string uni = a.ContainsKey("k") ? Convert.ToString(a["k"]) : ""; bool asked = false;
+                    tt.Opened += (x, y) => { if (asked || uni == "") return; asked = true; new Thread(() => { var g = Helper.GameInfo(uni); if (g == null) return; Dispatcher.Invoke(() => { if (g[0] != "") { summary.Text = g[0]; summary.Visibility = Visibility.Visible; } if (g[1] != "") try { pic.Source = new BitmapImage(new Uri(g[1])); pic.Visibility = Visibility.Visible; } catch { } }); }) { IsBackground = true }.Start(); };
+                    var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(game)) { Foreground = Ink, TextDecorations = null, Cursor = Cursors.Hand, ToolTip = tt };
+                    ToolTipService.SetInitialShowDelay(link, 150);
+                    link.TextDecorations = new TextDecorationCollection { new TextDecoration { Location = TextDecorationLocation.Underline, Pen = new Pen(C("#6b6f7a"), 1) { DashStyle = DashStyles.Dot }, PenOffset = 2 } };
+                    if (pl != "" && pl != "0") link.Click += (x, y) => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://www.roblox.com/games/" + pl) { UseShellExecute = true }); } catch { } };
+                    line.Inlines.Add(" " + what.Substring(0, what.Length - game.Length)); line.Inlines.Add(link);
+                }
+                else line.Inlines.Add(" " + what);
+                if (bell) line.Inlines.Add(new System.Windows.Documents.Run("  🔔") { FontSize = 11 });
+                rows.Children.Add(line);
+            }
+        };
+        fill();
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) }; DockPanel.SetDock(pick, Dock.Right); head.Children.Add(pick); head.Children.Add(T("Activity", 15, true, Ink, new Thickness(2, 0, 0, 0)));
+        var scroll = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 520 };
+        return new StackPanel { Margin = new Thickness(0, 4, 18, 20), Width = 300, Children = { head, Box(scroll, new Thickness(0)) } };
     }
     string shotAccount; // pictures only: shows the "helper is on" screen with a made-up name
     public void HelperScreen()
@@ -363,15 +446,21 @@ class Win : Window
             speedRow.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), Children = { speedTitle, T("How often it checks the people you picked", 12.5, false, Quiet, new Thickness(0, 1, 0, 0)) } });
             list.Children.Add(speedRow);
             row("Windows notifications", "When people you picked join a game or get on", sw(Helper.Pref("notify", true), v => Helper.SetPref("notify", v)));
+            row("Remember my login", "Off = forgotten when you close the helper or restart your PC", sw(Helper.Pref("rememberLogin", true), v => { Helper.SetPref("rememberLogin", v); Helper.SetPref("loginBoot", Helper.BootStamp); }));
             row("Start with Windows", "Keeps working after you restart your PC", sw(shotAccount != null || Tray.StartsWithWindows, v => Tray.StartsWithWindows = v));
             row("System tray icon", "Off = it keeps running, just without the icon", sw(Helper.Pref("tray", true), v => Helper.SetPref("tray", v)));
             row("Start with the helper menu open", "Off = the app opens on the main menu", sw(Helper.Pref("openHelper", true), v => Helper.SetPref("openHelper", v)));
-            Show(new StackPanel { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(36, 4, 36, 20), Children = {
+            tallest = true;
+            var testSaid = T("", 12.5, false, Quiet, new Thickness(0, 6, 0, 0), TextAlignment.Center);
+            var leftSide = new StackPanel { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(24, 4, 12, 20), Width = 470, Children = {
                 T("The helper is on", 22, true, Ink, new Thickness(0, 0, 0, 4), TextAlignment.Center),
                 T(who == "" ? "Signed in" : "Signed in as " + who, 15, true, C("#8fb0ff"), new Thickness(0, 0, 0, 10), TextAlignment.Center),
                 new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 16), Children = { Btn("Change login", false, () => { Helper.ForgetLogin(); HelperScreen(); }), new Border { Width = 8 }, Btn("Log Out", false, ConfirmLogOut), new Border { Width = 8 }, Btn("Close Helper Menu", false, ConfirmClose) } },
+                new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, -6, 0, 14), Children = { Btn("Send test notification", false, () => SendTest(testSaid)), testSaid } },
                 T("Helper settings", 13, true, Quiet, new Thickness(2, 0, 0, 6)),
-                Box(list, new Thickness(0)) } });
+                Box(list, new Thickness(0)) } };
+            Show(new DockPanel { Children = { leftSide, ActivityPanel() } });
+            DockPanel.SetDock(leftSide, Dock.Left);
             backSlot.Child = Btn("← Main menu", false, Manage);
             return;
         }
@@ -419,7 +508,13 @@ class Win : Window
         shotFound = new Core.AppRelease { Version = new Version(1, 4, 0) }; Manage(); snap("6b-update-ready", 700); shotFound = null;
         foreach (var pair in new[] { Tuple.Create(shotTip, "6c-update-info"), Tuple.Create(shotExtTip, "6d-extension-info") }) { var tt = pair.Item1; var tip = new Border { Background = C("#2b2e35"), BorderBrush = Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 10, 12, 10) };
           if (tt.Parent is ToolTip) ((ToolTip)tt.Parent).Content = null; tip.Child = tt; tip.Measure(new Size(400, 1000)); tip.Arrange(new Rect(tip.DesiredSize)); tip.UpdateLayout();
-          var b = new RenderTargetBitmap((int)(tip.ActualWidth * 1.5), (int)(tip.ActualHeight * 1.5), 144, 144, PixelFormats.Pbgra32); b.Render(tip); var p = new PngBitmapEncoder(); p.Frames.Add(BitmapFrame.Create(b)); using (var s = File.Create(System.IO.Path.Combine(dir, pair.Item2 + ".png"))) p.Save(s); } HelperScreen(); snap("8-helper", 700); shotAccount = "Ari (@ari_plays)"; HelperScreen(); snap("9-helper-on", 700); shotAccount = null; ConfirmLogOut(); snap("9b-logout", 500); ConfirmClose(); snap("9c-close", 500); Remove(); snap("7-remove", 500); Close();
+          var b = new RenderTargetBitmap((int)(tip.ActualWidth * 1.5), (int)(tip.ActualHeight * 1.5), 144, 144, PixelFormats.Pbgra32); b.Render(tip); var p = new PngBitmapEncoder(); p.Frames.Add(BitmapFrame.Create(b)); using (var s = File.Create(System.IO.Path.Combine(dir, pair.Item2 + ".png"))) p.Save(s); } HelperScreen(); snap("8-helper", 700); shotAccount = "Ari (@ari_plays)"; long nowMs = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds;
+        shotActivity = new List<Dictionary<string, object>> {
+            new Dictionary<string, object> { { "t", nowMs - 120000 }, { "id", "10" }, { "name", "Ari" }, { "what", "is on, playing Tycoon Life" }, { "game", "Tycoon Life" }, { "bell", true } },
+            new Dictionary<string, object> { { "t", nowMs - 900000 }, { "id", "11" }, { "name", "Kai" }, { "what", "joined Ari in Obby Tower" }, { "game", "Obby Tower" }, { "pl", "606849621" }, { "with", "Ari" }, { "bell", false } },
+            new Dictionary<string, object> { { "t", nowMs - 3000000 }, { "id", "12" }, { "name", "Luna" }, { "what", "went offline" }, { "bell", false } },
+            new Dictionary<string, object> { { "t", nowMs - 90000000 }, { "id", "10" }, { "name", "Ari" }, { "what", "left their game" }, { "bell", false } } };
+        HelperScreen(); snap("9-helper-on", 700); shotActivity = null; shotAccount = null; ConfirmLogOut(); snap("9b-logout", 500); ConfirmClose(); snap("9c-close", 500); Remove(); snap("7-remove", 500); Close();
     }
 }
 
