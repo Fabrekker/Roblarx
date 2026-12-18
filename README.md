@@ -29,8 +29,8 @@ Not feeling a feature? Everything has an off switch.
 A tiny Windows program that keeps notifications going while your browser is **closed**. It uses hardly any memory.
 
 > [!IMPORTANT]
-> It needs your Roblox login cookie, which is the key to your account. Skeptical? Fair, we would be too. Skip it and you lose nothing: your
-> browser does all of this while it's open.
+> It needs your Roblox login cookie, which is the key to your account. Skeptical? Fair, we would be too. Roblarx works the
+> same without it, right in your browser. The only difference: with the helper, your browser doesn't have to be open.
 
 If you do use it, your login is 100% encrypted on your PC, only ever sent to Roblox, and gone when you log out. No program can protect a login
 on a PC that already has a virus, though.
