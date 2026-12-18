@@ -43,6 +43,18 @@
     // ---------- Pieces ----------
     let nextId = 0;
     const words = (label, hint) => [label, hint ? el("small", { text: hint }) : null];
+    // The ⓘ next to a setting: hover or click it for what the setting does
+    function infoButton(lines) {
+        const tip = el("div", { class: "tip", role: "tooltip", hidden: true }, lines.map(l => { const m = l.match(/github\.com\/[\w./-]+/); if (!m) return el("p", { text: l }); const [before, after] = l.split(m[0]); return el("p", {}, before, el("a", { href: `https://${m[0]}`, target: "_blank", rel: "noopener", text: m[0] }), after); }));
+        const b = el("button", { class: "info", type: "button", "aria-label": "What this does", "aria-expanded": "false" });
+        let pinned = false;
+        const show = on => { tip.hidden = !on; b.setAttribute("aria-expanded", String(on)); };
+        b.addEventListener("pointerenter", () => show(true));
+        b.addEventListener("pointerleave", () => { if (!pinned) show(false); });
+        b.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); pinned = !pinned; show(pinned); });
+        document.addEventListener("click", e => { if (pinned && !tip.contains(e.target)) { pinned = false; show(false); } });
+        return el("span", { class: "infowrap" }, b, tip);
+    }
     function toggle(group, key, label, after) {
         const box = el("input", { type: "checkbox", class: "switch", "aria-label": label, id: `s${++nextId}` });
         box.checked = !!settings[group][key];
@@ -51,15 +63,36 @@
     }
     const card = (...rows) => el("section", { class: "card" }, rows);
     const toolOf = id => S.tools.find(t => t.id === id);
-    const isOn = t => settings[t.group][t.toggle] && (!t.needs || isOn(toolOf(t.needs)));
+    const isOn = t => (!t.toggle || settings[t.group][t.toggle]) && (!t.needs || isOn(toolOf(t.needs)));
+    let asking = false; // Brave is being asked for a permission right now
+    // The helper's row: no switch here (it's turned on in the Roblarx app, where you paste your login), just how it's doing
+    async function helperRow(t) {
+        const h = (await store.get("helper")) || {}, ago = x => { const m = Math.round((Date.now() - x) / 60_000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
+        const state = !h.present ? ["Not set up", "off"] : !h.loggedIn ? ["Needs your login (Roblarx app)", "warn"] : h.paused ? ["Paused (from the tray)", "off"] : ["On" + (h.lastCheck ? ` · checked ${ago(h.lastCheck)}` : " · standing by while the browser is open"), "on"];
+        return el("div", { class: "tool helper" },
+            el("div", { class: "name" }, t.label, el("small", { text: t.hint }), el("small", { class: "warnline" }, "Needs your Roblox login: 100% encrypted, open source. Tap the ", el("button", { class: "info mini", type: "button", "aria-label": "What this does", onclick: e => { e.preventDefault(); e.stopPropagation(); e.currentTarget.closest(".tool").querySelector(".infowrap .info").click(); } }), " first.")),
+            t.info ? infoButton(t.info) : null,
+            el("span", { class: `state is-${state[1]}`, text: state[0] }));
+    }
     function toolRow(t, redraw) {
-        const box = toggle(t.group, t.toggle, t.label, redraw);
+        const box = t.toggle ? toggle(t.group, t.toggle, t.label, t.permission ? null : redraw) : null; // no redraw mid-question for these
+        if (t.permission && box) { // this one needs Brave's OK: ask when it's switched on, give it back when it's switched off
+            const keep = on => { box.checked = on; settings[t.group][t.toggle] = on; save(); };
+            chrome.permissions.contains({ permissions: [t.permission] }).then(has => { if (!asking && has !== box.checked) keep(has); });
+            box.addEventListener("change", async () => {
+                asking = true;
+                const want = box.checked, ok = want ? await chrome.permissions.request({ permissions: [t.permission] }).catch(() => false) : await chrome.permissions.remove({ permissions: [t.permission] }).catch(() => true);
+                asking = false;
+                keep(want && ok);
+            });
+        }
         const blocked = t.needs && !isOn(toolOf(t.needs));
-        box.disabled = !!blocked;
+        if (box) box.disabled = !!blocked;
         const opens = (t.settings && t.settings.length) || t.extra;
         const text = words(t.label, blocked ? `Turn on ${toolOf(t.needs).label} to use this` : t.hint);
         return el("div", { class: `tool ${isOn(t) ? "" : "off"}` },
-            opens ? el("button", { class: "name", type: "button", onclick: () => go(t.id) }, text) : el("label", { class: "name", for: box.id }, text),
+            opens ? el("button", { class: "name", type: "button", onclick: () => go(t.id) }, text) : el("label", { class: "name", for: box ? box.id : null }, text),
+            t.info ? infoButton(t.info) : null,
             opens ? el("button", { class: "more", type: "button", "aria-label": `${t.label} settings`, onclick: () => go(t.id) }) : null,
             box);
     }
@@ -76,7 +109,7 @@
 
     // ---------- Tabs (it reopens on the last one you used) ----------
     const ui = (await store.get("ui")) || {};
-    let tab = S.tabs.some(t => t.id === ui.tab) ? ui.tab : S.tabs[0].id;
+    let tab = ui.tab === "data" ? "settings" : S.tabs.some(t => t.id === ui.tab) ? ui.tab : S.tabs[0].id; // "data" now lives at the bottom of Settings
     async function go(id) {
         const t = toolOf(id);
         if (t) page.replaceChildren(...(await toolPage(t)).filter(Boolean));
@@ -93,7 +126,12 @@
             const has = x => `${x.label} ${x.hint || ""}`.toLowerCase().includes(q);
             body.className = q ? "found" : "";
             if (!q) {
-                const parts = tab === "look" ? lookPart() : tab === "data" ? await dataPart() : [card(...S.tools.filter(t => t.tab === tab).map(t => toolRow(t, draw)))];
+                const mine = S.tools.filter(t => t.tab === tab), tucked = mine.filter(t => t.status === "helper");
+                // The helper is tucked away: closed every time, people open it on purpose to read about it
+                const fold = tucked.length ? el("details", { class: "fold", open: !!ui.helperOpen }, el("summary", {}, el("span", { class: "fold-title" }, el("span", { text: "Helper program (optional)" }), el("small", { text: "For stats with the browser closed" }))), card(...await Promise.all(tucked.map(helperRow)))) : null;
+                if (fold) fold.addEventListener("toggle", () => { ui.helperOpen = fold.open; store.set("ui", { ...ui, tab }); }); // open or closed: remembered
+                const folded = fold ? [fold] : [];
+                const parts = tab === "look" ? lookPart() : [card(...mine.filter(t => !tucked.includes(t)).map(t => toolRow(t, draw))), ...folded, ...(tab === "settings" ? [el("h2", { class: "section", text: "Your data" }), ...await dataPart()] : [])];
                 if (!find.value.trim()) body.replaceChildren(...parts);
                 return;
             }
@@ -106,7 +144,7 @@
     }
 
     async function toolPage(t) {
-        return [subTop(t.label, t.toggle ? toggle(t.group, t.toggle, t.label) : null), (t.settings || []).length ? card(...t.settings.map(s => settingRow(t.group, s))) : null, ...(t.extra === "order" ? await orderPart() : [])];
+        return [subTop(t.label, t.toggle ? toggle(t.group, t.toggle, t.label) : null), (t.settings || []).length ? card(...t.settings.map(s => settingRow(t.group, s))) : null, ...(t.extra === "order" ? await orderPart() : t.extra === "alertPeople" ? await alertPeoplePart() : [])];
     }
 
     function lookPart() {
@@ -211,6 +249,39 @@
         return [card(el("h2", { class: "lab" }, "Your order", el("small", { text: "Drag to rearrange" })), list, add, results)];
     }
 
+    // ---------- Notifications: the people you picked ----------
+    async function alertPeoplePart() {
+        if (!me) return [card(el("p", { class: "empty", text: "Open roblox.com while signed in, then come back here." }))];
+        const key = `alerts:${me.id}`, cache = (await store.get(`friends:${me.id}`)) || { list: [] }, heads = cache.heads || {};
+        const byId = new Map(cache.list.map(f => [f.id, f])), pinned = ((await store.get(`order:${me.id}`)) || []).map(String);
+        let picked = ((await store.get(key)) || []).map(String);
+        const who = f => [f.displayName || f.name, f.name && f.name !== f.displayName ? el("small", { text: `@${f.name}` }) : null];
+        const face = f => heads[f.id] ? el("img", { src: heads[f.id], alt: "" }) : el("span", { class: "blank", text: (f.displayName || f.name || "?").slice(0, 1).toUpperCase() });
+        const list = el("div"), results = el("div");
+        const add = el("input", { class: "find add", type: "search", placeholder: "Add someone", "aria-label": "Add someone to get notified about" });
+        const set = p => { picked = p; store.set(key, p); draw(); };
+        const draw = () => {
+            list.replaceChildren(...(picked.length ? picked.map(id => { const f = byId.get(id) || { id, displayName: `User ${id}` };
+                return el("div", { class: "person" }, face(f), el("span", { class: "name" }, who(f)), el("button", { class: "drop", type: "button", title: "Remove", "aria-label": `Stop notifications about ${f.displayName || f.name}`, text: "×", onclick: () => set(picked.filter(x => x !== id)) })); })
+                : [el("p", { class: "empty", text: "Nobody yet. Add people below." })]));
+            const q = add.value.trim();
+            results.replaceChildren(...(!q ? [] : (L.findPeople(cache.list, q).slice(0, 8).map(f => { const on = picked.includes(f.id);
+                return el("div", { class: "person" }, face(f), el("span", { class: "name" }, who(f)), el("button", { type: "button", class: `pill ${on ? "on" : ""}`, text: on ? "Added" : "Add", onclick: () => set(on ? picked.filter(x => x !== f.id) : picked.concat(f.id)) })); }))));
+        };
+        add.addEventListener("input", draw);
+        draw();
+        const all = pinned.length ? el("button", { class: "pill", type: "button", text: "Add everyone I pinned", onclick: () => set([...new Set(picked.concat(pinned))]) }) : null;
+        return [card(el("h2", { class: "lab" }, "People", el("small", { text: "Only these send notifications" }), all), list, add, results)];
+    }
+
+    // "Keep a second copy": on by default; off = Roblarx stops keeping it (and deletes it next time a Roblox page opens)
+    function secondCopyBox() {
+        const box = el("input", { type: "checkbox", id: "copybox" });
+        box.checked = settings.general.secondCopy !== false;
+        box.addEventListener("change", () => { settings.general.secondCopy = box.checked; save(); });
+        return el("label", { class: "check", for: "copybox" }, box, el("span", {}, "Keep a second copy", el("small", { text: "Saved in this browser's storage for roblox.com, so your order and settings come back if Roblarx is removed and added again" })));
+    }
+
     // ---------- Data: back up / restore + stats ----------
     async function dataPart() {
         const s = (await store.get("stats")) || {};
@@ -236,11 +307,11 @@
         });
         const stat = (k, v) => el("div", { class: "set" }, el("span", { class: "name", text: k }), el("span", { class: "val", text: v }));
         return [
-            card(el("p", { class: "say", text: "Your order and settings stay through every update. A second copy comes back by itself if Roblarx is ever removed and added again." }),
+            card(el("p", { class: "say", text: "Your order and settings stay through every update. A second copy comes back by itself if Roblarx is ever removed and added again." }), secondCopyBox(),
             el("div", { class: "two" }, backup, restore, file), line),
             card(stat("Live updates", String(s.live || 0)), stat("Backup checks", String(s.backup || 0)), stat("Last update", ago(s.last)), stat("In the background", ((await store.get("watch")) || {}).ok === false ? (await store.get("watch")).text : ago(((await store.get("watch")) || {}).at)), stat("Version", chrome.runtime.getManifest().version)),
         ];
     }
 
-    go(location.hash.slice(1) || tab);
+    go(location.hash.slice(1) === "data" ? "settings" : location.hash.slice(1) || tab);
 })();

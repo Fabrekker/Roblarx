@@ -145,46 +145,97 @@
     //  - a hiccup of up to 3 min (rejoining, Roblox answering oddly) doesn't restart the clock
     //  - nobody was checking for a while (browser closed): only the same server counts as still the same session
     const GAP = 6 * 60_000, HICCUP = 3 * 60_000;
-    L.trackPlaying = function (before, presence, now) {
+    // Also kept: n = the game's name, w = connections seen in the same server, last = their previous session (game, time,
+    // who with, when it ended), v = their last status, o = when we saw them go offline.
+    L.trackPlaying = function (before, presence, now, keepDays = 30) {
         const out = { ...(before || {}) };
         let changed = false;
+        const servers = {};
+        for (const [id, p] of Object.entries(presence || {})) if (L.presenceKind(p) === "game" && p.gameId) (servers[p.gameId] = servers[p.gameId] || []).push(id);
         for (const [id, p] of Object.entries(presence || {})) {
-            const old = out[id], recent = !!old && now - old.s <= GAP;
-            if (L.presenceKind(p) !== "game") {
+            const old = out[id], recent = !!old && now - old.s <= GAP, kind = L.presenceKind(p);
+            const keep = old ? { last: old.last, h: old.h && keepDays > 0 ? old.h.filter(x => now - x.end < keepDays * 86_400_000) : undefined, o: kind === "offline" ? (old.o || (old.v && old.v !== "offline" && recent ? now : 0)) : 0 } : {};
+            if (!keep.last) delete keep.last; if (!keep.o) delete keep.o; if (!keep.h || !keep.h.length) delete keep.h;
+            if (kind !== "game") {
                 if (old && old.k && recent && (!old.a || now - old.a <= HICCUP)) {
                     if (!old.a) changed = true;
-                    out[id] = { ...old, a: old.a || now, s: now };
+                    out[id] = { ...old, a: old.a || now, s: now, v: kind };
                 } else {
-                    if (!old || old.k) changed = true;
-                    out[id] = { k: "", s: now };
+                    if (!old || old.k || old.v !== kind) changed = true;
+                    out[id] = { k: "", s: now, v: kind, ...keep };
+                    if (old && old.k) { // the session that just ended
+                        out[id].last = { k: old.k, pl: old.pl || "", n: old.n || "", t: old.t, x: old.x || 0, f: old.f, c: old.c, end: old.a || old.s, w: old.w || [] };
+                        // Activity history (Settings): past sessions, for stats; off = 0 days
+                        const h = (old.h || []).concat(keepDays > 0 ? [out[id].last] : []).filter(x => now - x.end < keepDays * 86_400_000).slice(-20);
+                        if (h.length) out[id].h = h; else delete out[id].h;
+                        if (kind === "offline" && !out[id].o) out[id].o = old.a || now;
+                    }
                 }
                 continue;
             }
             const k = String(p.universeId || p.rootPlaceId || p.placeId || "hidden"), g = p.gameId || "";
+            const n = p.lastLocation || "", mates = (servers[g] || []).filter(x => x !== id);
             if (old && old.k === k && (recent || (g && old.g === g))) {
-                if (old.g !== g || old.a) changed = true;
-                out[id] = { ...old, k, g, s: now };
-                delete out[id].a;
+                const w = [...new Set([...(old.w || []), ...mates])].slice(0, 12);
+                if (old.g !== g || old.a || w.length !== (old.w || []).length) changed = true;
+                out[id] = { ...old, k, g, s: now, v: kind, n: n || old.n || "", w, pl: String(p.rootPlaceId || p.placeId || old.pl || "") };
+                delete out[id].a; delete out[id].o;
             } else {
-                out[id] = { k, g, t: now, x: recent ? 1 : 0, s: now };
+                out[id] = { k, g, t: now, x: recent ? 1 : 0, s: now, v: kind, n, w: mates.slice(0, 12), pl: String(p.rootPlaceId || p.placeId || "") };
+                if (old && old.last) out[id].last = old.last;
+                if (old && old.h && keepDays > 0) out[id].h = old.h;
                 if (!recent && old && old.s && old.k !== k) out[id].f = old.a || old.s;
                 changed = true;
             }
         }
         return { play: out, changed };
     };
-    // "about 3 h": whole hours are as close as this gets; minutes only under an hour when we saw them start.
-    L.playText = function (name, e, now) {
+    // The helper's log, read back in: each change in time order, skipping anything older than what we already know
+    // (the browser's own checks win), so the two can never mix each other up.
+    L.replayHelper = function (play, events, picked, opts, keepDays = 30) {
+        let out = play || {}; const news = [];
+        for (const e of (events || []).slice().sort((a, b) => a.t - b.t)) {
+            const id = String(e.id), have = out[id];
+            if (!/^\d+$/.test(id) || !e.t || (have && have.s >= e.t)) continue;
+            const p = { userId: Number(id), userPresenceType: Number(e.p) || 0, universeId: Number(e.k) || null, gameId: e.g || null, lastLocation: e.n || "", rootPlaceId: Number(e.pl) || null };
+            // the helper saw their old status until e.prev: count that time (it checks every 2 minutes or faster)
+            if (have && e.prev > have.s && e.prev < e.t) out = { ...out, [id]: { ...have, s: e.prev } };
+            const before = out; out = L.trackPlaying(out, { [id]: p }, e.t, keepDays).play;
+            for (const n of L.alertsFrom(before, out, picked || [], opts || {}, e.t)) news.push({ ...n, at: e.t });
+        }
+        return { play: out, news };
+    };
+    // Notifications: who just joined a game or came online, among the people you picked. Only real changes we saw
+    // happen (their status a few minutes ago is known), so opening the browser never sends a burst of old news.
+    L.alertsFrom = function (before, after, watch, opts, now) {
+        const out = [];
+        for (const id of watch || []) {
+            const a = after && after[id], b = before && before[id];
+            if (!a || !b || !b.v || now - b.s > GAP) continue;
+            if (a.v === "game" && b.v !== "game" && opts.game !== false) out.push({ id, kind: "game", game: a.n || "" });
+            else if (b.v === "offline" && a.v !== "offline" && opts.online !== false) out.push({ id, kind: "online" });
+        }
+        return out;
+    };
+    // "Today, 3:12 PM" / "Yesterday, 11:40 PM" / "Dec 15, 9:03 PM"
+    L.whenText = function (t, now) {
+        if (!t) return "";
+        const d = new Date(t), days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 86_400_000);
+        const at = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " ");
+        return `${days <= 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${at}`;
+    };
+    // The card's "Time:" value. "~" = about. Minutes only under an hour when we saw them start; else whole hours.
+    L.playText = function (e, now) {
         if (!e || !e.k || !e.t) return "";
-        const H = 3_600_000, hours = ms => { const h = Math.max(1, Math.round(ms / H)); return h < 48 ? `${h} h` : `${Math.round(h / 24)} days`; };
-        const been = t => `${name}'s been playing ${t}`;
-        const about = ms => (ms < H ? "less than an hour" : `about ${hours(ms)}`);
-        if (e.x) return now - e.t < 60_000 ? `${name} just started playing` : been(now - e.t < H ? L.durationText(now - e.t) : about(now - e.t));
+        const H = 3_600_000, unit = (n, one, many) => `${n}${n === 1 ? ` ${one}` : ` ${many}`}`;
+        const hours = ms => { const h = Math.max(1, Math.round(ms / H)); return h < 48 ? unit(h, "hour", "hours") : unit(Math.round(h / 24), "day", "days"); };
+        const about = ms => (ms < H ? "under an hour" : "~" + hours(ms));
+        if (e.x) { const m = Math.floor((now - e.t) / 60_000); return m < 1 ? "just started" : m < 60 ? unit(m, "minute", "minutes") : about(now - e.t); }
         const latest = Math.min(e.t, e.c || e.t); // they were on by then for sure
-        if (e.f && latest - e.f <= 2 * H) return been(about(now - (e.f + latest) / 2));
-        if (e.c) return been(about(now - e.c));
-        if (e.f) return been(`between ${hours(now - latest)} and ${hours(now - e.f)}`.replace(/ h and/, " and"));
-        return now - e.t >= H ? been(`at least ${Math.floor((now - e.t) / H)} h`) : ""; // no clue yet: say nothing rather than something useless
+        if (e.f && latest - e.f <= 2 * H) return about(now - (e.f + latest) / 2);
+        if (e.c) return about(now - e.c);
+        if (e.f) { const lo = Math.max(1, Math.round((now - latest) / H)), hi = Math.max(lo + 1, Math.round((now - e.f) / H)); return hi < 48 ? `${lo} to ${hi} hours` : `${lo}+ hours`; }
+        return now - e.t >= H ? `${Math.floor((now - e.t) / H)}+ ${Math.floor((now - e.t) / H) === 1 ? "hour" : "hours"}` : ""; // no clue yet: nothing rather than something useless
     };
     // Badges carry the exact time they were earned. badges = newest first [{ place, at }]. The newest ones from the game
     // they're in now (today, in one go) show they were already on back then. Returns that time, or 0.

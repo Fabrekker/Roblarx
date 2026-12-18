@@ -18,7 +18,7 @@
     });
 
     function start() {
-        const st = { me: null, friends: [], heads: {}, presence: {}, order: [], play: {}, turn: 0, stopped: false };
+        const st = { me: null, friends: [], heads: {}, presence: {}, order: [], alerts: [], play: {}, turn: 0, stopped: false };
         const cfg = () => R.settings.of("friendPins");
         const cleanups = [];
         const orderKey = () => `order:${st.me.id}`;
@@ -29,6 +29,9 @@
         let redraw = () => { }, refreshCard = () => { }, repaint = () => { }; // repaint = the page's own colors changed
 
         async function saveOrder(order, calm) { st.order = order; redraw(!calm); await R.store.set(orderKey(), order); }
+        // The bell: get notifications about this person (the same list as Settings > Notifications)
+        const alertsKey = () => `alerts:${st.me.id}`, bellOn = () => R.settings.of("alerts").enabled !== false;
+        const toggleBell = id => { id = String(id); st.alerts = st.alerts.includes(id) ? st.alerts.filter(x => x !== id) : st.alerts.concat(id); redraw(); R.store.set(alertsKey(), st.alerts); };
         const togglePin = (id, calm) => saveOrder(st.order.includes(String(id)) ? L.unpin(st.order, id) : L.pin(st.order, id), calm);
 
         async function loadFriends(force) {
@@ -54,11 +57,21 @@
         }
 
         (async () => {
-            const me = await R.api.me().catch(() => null);
+            // Fast start: draw from what was saved last time (you, your friends, their last statuses) right away, and check
+            // who's signed in at the same time. A different account (or signed out) = start over with the right one.
+            const asking = R.api.me().catch(() => null), saved = await R.store.get("me");
+            const me = saved && saved.id ? saved : await asking;
             if (!me || st.stopped) return; // not signed in
             st.me = { id: String(me.id), name: me.name };
-            await R.store.set("me", st.me);
+            asking.then(real => {
+                if (st.stopped) return;
+                if (!real) { if (saved) { R.log("signed out: hiding the row"); stopAll(); } return; }
+                if (String(real.id) !== st.me.id) { R.log("another account: starting over"); R.store.set("me", { id: String(real.id), name: real.name }).then(restart); return; }
+                if (real.name !== saved?.name) R.store.set("me", { id: String(real.id), name: real.name });
+            });
+            if (!saved || !saved.id) await R.store.set("me", st.me);
             st.order = ((await R.store.get(orderKey())) || []).map(String);
+            st.alerts = ((await R.store.get(alertsKey())) || []).map(String);
             st.play = (await R.store.get(playKey())) || {};
             const last = await R.store.get(`status:${st.me.id}`); // what the background saw a moment ago: shown right away
             if (last && Date.now() - last.at < 10 * 60_000) st.presence = { ...last.map };
@@ -76,6 +89,7 @@
         // Changes made in the popup (or another tab) show up right away.
         R.store.watch(changes => {
             if (!st.me) return;
+            if (changes[alertsKey()]) { st.alerts = (changes[alertsKey()].newValue || []).map(String); redraw(); }
             if (changes[orderKey()]) {
                 const order = (changes[orderKey()].newValue || []).map(String);
                 if (order.join() !== st.order.join()) { st.order = order; redraw(true); }
@@ -188,6 +202,7 @@
                     lookForClue(id);
                     return {
                         friend, presence: st.presence[id], play: st.play[id],
+                        lastWith: ((st.play[id] && st.play[id].last && st.play[id].last.w) || []).map(friendOf).filter(Boolean).map(f => ({ id: f.id, name: f.displayName || f.name, username: f.name, head: st.heads[f.id] })),
                         // connections in there with them: same server first, then the same game in another server
                         also: [L.alsoThere(st.friends, st.presence, id), L.alsoPlaying(st.friends, st.presence, id)].flatMap((list, i) => list.map(f => ({ id: f.id, name: f.displayName || f.name, username: f.name, head: st.heads[f.id], far: i === 1 }))),
                     };
@@ -292,13 +307,14 @@
                 const p = st.presence[f.id], kind = L.presenceKind(p), name = f.displayName || f.name || "Unknown", head = st.heads[f.id], noCard = cfg().gameCard === false, word = cfg().pinStyle === "word";
                 const status = cfg().showStatus ? L.presenceText(p) : "";
                 let t = tiles.get(f.id);
-                const sig = [name, f.name, head, arranged, noCard, word, kind, status, canDrag].join("\n");
+                const belled = st.alerts.includes(f.id), bells = bellOn();
+                const sig = [name, f.name, head, arranged, noCard, word, kind, status, canDrag, belled, bells].join("\n");
                 if (t && t.sig === sig) return t.node;
                 if (!t) tiles.set(f.id, t = { node: el("div", { "data-id": f.id }) });
                 t.sig = sig;
                 t.node.className = `roblarx-tile is-${kind}${t.node.classList.contains("is-open") ? " is-open" : ""}`;
                 t.node.draggable = canDrag;
-                const look = [name, f.name, head, arranged, noCard, word, !!status].join("\n");
+                const look = [name, f.name, head, arranged, noCard, word, !!status, belled, bells].join("\n");
                 if (t.look === look) { if (status) t.node.querySelector(".roblarx-status").textContent = status; return t.node; }
                 t.look = look;
                 t.node.replaceChildren(...[
@@ -313,6 +329,11 @@
                         text: word ? (arranged ? "Unpin" : "Pin") : null, title: word ? null : arranged ? "Unpin" : "Pin", "aria-label": `${arranged ? "Unpin" : "Pin"} ${name}`,
                         onclick: ev => { ev.preventDefault(); ev.stopPropagation(); togglePin(f.id, true); }, // they move to their new spot once your mouse is off the row
                     }),
+                    bells ? el("button", {
+                        class: `roblarx-pinbtn is-icon roblarx-bell ${belled ? "is-on" : ""}`, type: "button", title: belled ? "Notifications on (click to stop)" : "Notify me when they get on",
+                        "aria-label": `${belled ? "Stop notifications about" : "Get notifications about"} ${name}`,
+                        onclick: ev => { ev.preventDefault(); ev.stopPropagation(); toggleBell(f.id); },
+                    }) : null,
                 ].filter(Boolean));
                 return t.node;
             }
@@ -382,10 +403,17 @@
                     if (!card || card.dataset.roblarxId || card.closest(".roblarx-card")) continue;
                     card.classList.add("roblarx-card"); card.dataset.roblarxId = id;
                     liveStatus(card, id);
+                    if (bellOn()) card.append(R.theme.apply(el("button", { type: "button", class: "roblarx-cardpin roblarx-cardbell", "data-id": id, onclick: e => { e.preventDefault(); e.stopPropagation(); toggleBell(id); } })));
                     if (cfg().pinButtons !== false) card.append(R.theme.apply(el("button", { type: "button", class: "roblarx-cardpin", "data-id": id, onclick: e => { e.preventDefault(); e.stopPropagation(); togglePin(id); } })));
                 }
                 if (cfg().pinButtons === false) document.querySelectorAll(".roblarx-cardpin").forEach(b => b.remove());
-                for (const b of document.querySelectorAll(".roblarx-cardpin")) {
+                if (!bellOn()) document.querySelectorAll(".roblarx-cardbell").forEach(b => b.remove());
+                for (const b of document.querySelectorAll(".roblarx-cardbell")) {
+                    const on = st.alerts.includes(b.dataset.id);
+                    b.classList.toggle("is-on", on); b.title = on ? "Notifications on (click to stop)" : "Notify me when they get on";
+                    b.setAttribute("aria-label", on ? "Stop notifications" : "Get notifications");
+                }
+                for (const b of document.querySelectorAll(".roblarx-cardpin:not(.roblarx-cardbell)")) {
                     const on = st.order.includes(b.dataset.id), name = b.closest(".roblarx-card").querySelector("[class*=name]")?.textContent.trim() || "them";
                     b.classList.toggle("is-on", on); b.classList.toggle("is-word", word);
                     b.textContent = word ? (on ? "Pinned" : "Pin") : "";
@@ -401,6 +429,9 @@
             cleanups.push(() => { obs.disconnect(); document.querySelectorAll(".roblarx-cardpin").forEach(b => b.remove()); document.querySelectorAll(".roblarx-cardring").forEach(r => r.remove()); document.querySelectorAll("[data-roblarx-status]").forEach(l => { l.textContent = l.dataset.roblarxStatus; l.classList.remove("roblarx-cardstatus"); delete l.dataset.roblarxStatus; }); document.querySelectorAll(".roblarx-card").forEach(c => { c.classList.remove("roblarx-card"); delete c.dataset.roblarxId; }); });
         }
 
-        return () => { st.stopped = true; cleanups.forEach(f => { try { f(); } catch { } }); };
+        function stopAll() { st.stopped = true; cleanups.forEach(f => { try { f(); } catch { } }); }
+        function restart() { stopAll(); stopNow = start(); }
+        let stopNow = stopAll;
+        return () => stopNow();
     }
 })();

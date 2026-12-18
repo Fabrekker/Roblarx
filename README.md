@@ -3,7 +3,7 @@
 A browser extension that makes the Roblox website better: see what your friends are playing, join them in one click, and give
 the whole site your own colors.
 
-**Version 0.8.0** · Works on Brave, Chrome, Edge, Opera, Opera GX and Vivaldi (not Firefox)
+**Version 0.10.0** · Works on Brave, Chrome, Edge, Opera, Opera GX and Vivaldi (not Firefox)
 
 ## What it does
 - **Your connections, your order.** Drag friends anywhere on your home page, or pin them (also from your Connections page). Online status updates live.
@@ -13,6 +13,9 @@ the whole site your own colors.
 - **Live Connections page.** Everyone's status updates by itself there too, with a circle in your colors.
 - **Status circles.** Pick your own colors for in game, online, in Studio and offline.
 - **Themes.** 8 looks, or make your own. They color the whole Roblox site.
+- **Notifications.** Pick people and get told when they join a game or come online. Quiet by default, with an optional catch-up card.
+- **Offline details.** For friends who aren't playing: what they last played, for how long, who with, and when they were last seen.
+- **Settings.** Notifications, how long to keep activity history, and your data (back up, restore, keep a second copy).
 - Every tool has its own on/off switch.
 
 ## Install (Windows, only once)
@@ -27,8 +30,21 @@ Roblarx folder in your user folder. Don't delete or move that folder.
 
 ## Safe and private
 - It only looks things up, like Roblox's own pages do. It never joins, sends, buys or changes anything by itself.
-- It never reads your password or login, and your data stays in your own browser.
+- The extension never reads your password or login, and your data stays in your own browser (and the optional helper's folder on your PC).
 - The updater never runs what it downloads, and refuses any version that asks for more access.
+
+## Helper (optional)
+A small Windows program inside the Roblarx app that keeps stats and notifications going while your browser is closed, using far less
+memory than leaving the browser open. It's off unless you turn it on: open **Roblarx** and click **Helper (optional)**.
+
+**Read this first:** the helper needs your Roblox login, and your login is the key to your account, so being skeptical is smart. It's
+encrypted on your PC with Windows' own encryption, never saved as plain text, can only be opened by your Windows account, and is only
+ever sent to Roblox. It only looks things up and never changes anything on your account. No program can protect your login if your PC
+already has a virus. Turn it off any time and it forgets your login. Rather not give your login? Use **Keep running when Brave is closed**
+in Roblarx's settings instead: no login needed, it just uses more memory.
+
+## Open source
+Everything is here to read: the extension in [extension](extension) and the Windows app plus the helper in [app](app).
 
 ## Remove it
 Open **Roblarx** in that same folder and click **Uninstall**, then remove it on your browser's extensions page.

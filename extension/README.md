@@ -20,6 +20,12 @@ when it saw them start. Missed the start? The last time they were seen off that 
 once, when you hover them), narrow it down: "about 3 h" or "between 3 and 8 h". No clue: "at least 2 h", or nothing in the first hour.
 Rejoining or changing server in the same game within 3 minutes doesn't restart it. Off switch: popup > Home > Game card. The Data tab shows when it last looked.
 
+## Notifications
+Settings > Notifications: pick people, then "Joins a game" / "Comes online". Quiet by default: a card at the top only while you're on Roblox,
+for what happens right then. Optional: "Catch me up" (one card with who got on while you were away) and "Outside of Roblox" (Windows
+notifications). The people you picked are checked every 10 seconds in the background, page or no page (others every 2 minutes). Bells next to people on Home and
+the Connections page add / remove them.
+
 ## Popup
 Tabs: Home, Connections, Look, Data (reopens on the last one). Every tool has its own on/off; an arrow opens its settings.
 "Find a tool or setting" searches all tabs. Look = your own color for each status circle (in game, online, in Studio, offline;

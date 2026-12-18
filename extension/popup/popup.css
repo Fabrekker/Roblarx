@@ -3,7 +3,9 @@ html { overflow-x: hidden; scrollbar-width: thin; scrollbar-color: color-mix(in 
 /* One surface that fills the browser's popup window (that window is always square, so a rounded frame would show a box behind it); every group in its own card */
 body { width: 384px; margin: 0; font: 14px/1.4 "Segoe UI", system-ui, sans-serif; background: var(--rx-page); color: var(--rx-text); }
 main { padding-bottom: 12px; border: 1px solid var(--rx-border); }
-.card { margin: 10px 12px 0; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--rx-border) 75%, transparent); background: color-mix(in srgb, var(--rx-text) 4%, var(--rx-page)); overflow: hidden; }
+.card { margin: 10px 12px 0; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--rx-border) 75%, transparent); background: color-mix(in srgb, var(--rx-text) 4%, var(--rx-page)); overflow: visible; }
+.card > :first-child { border-radius: 12px 12px 0 0; }
+.card > :last-child { border-radius: 0 0 12px 12px; }
 .card > * + .tool, .card > * + .set { border-top: 1px solid color-mix(in srgb, var(--rx-border) 60%, transparent); }
 button, input, select { font: inherit; color: inherit; }
 button { background: none; border: none; padding: 0; margin: 0; text-align: left; cursor: pointer; }
@@ -79,7 +81,7 @@ select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--rx-border
 .look i + i { background: var(--rx-text); opacity: .75; }
 .look.on { outline: 2px solid var(--pick); outline-offset: 2px; border-radius: 9px; }
 
-.lab .pill { margin-left: auto; font-size: 12px; align-self: center; }
+.lab .pill { margin-left: auto; white-space: nowrap; font-size: 12px; align-self: center; }
 /* Custom theme colors */
 .swatches { display: flex; gap: 8px; padding: 0 13px 10px; }
 .swatch { flex: 1; font-size: 12px; font-weight: 500; text-align: center; cursor: pointer; }
@@ -110,3 +112,43 @@ select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--rx-border
 .note { margin: 0; padding: 0 13px 11px; font-size: 13px; }
 .note:empty { display: none; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* The ⓘ next to a setting and its bubble */
+.infowrap { position: static; flex: none; display: grid; }
+.tool, .set { position: relative; } /* bubbles are placed against the whole row, so they always stay inside the popup */
+.info { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--rx-muted); color: var(--rx-muted); display: grid; place-items: center; font: 700 12px/1 Georgia, serif; }
+.info::before { content: "i"; }
+.info:hover, .info[aria-expanded="true"] { color: var(--rx-text); border-color: var(--rx-text); }
+.tip { position: absolute; left: 8px; right: 8px; top: calc(100% - 2px); z-index: 5; padding: 10px 12px; border-radius: 10px; background: var(--rx-raised); border: 1px solid var(--rx-border); box-shadow: 0 10px 24px rgba(0, 0, 0, .45); font-size: 12.5px; line-height: 1.45; color: var(--rx-text); }
+.tip[hidden] { display: none; }
+.tip p { margin: 0; }
+.tip p + p { margin-top: 6px; }
+
+/* A small heading between groups (Settings > Your data) */
+.section { margin: 16px 14px 0; font-size: 13px; font-weight: 700; color: var(--rx-muted); text-transform: none; }
+
+/* The helper's row: a small status label instead of a switch */
+.tool.helper .name { cursor: default; }
+.state { flex: none; max-width: 120px; padding: 3px 8px; border-radius: 7px; font-size: 11.5px; font-weight: 600; text-align: center; line-height: 1.25; background: var(--rx-raised); color: var(--rx-muted); }
+.state.is-on { background: color-mix(in srgb, #02b757 22%, transparent); color: #5fe3a0; }
+.state.is-warn { background: color-mix(in srgb, #f2ba2a 22%, transparent); color: #ffd27a; }
+.warnline { color: #e9b44c !important; margin-top: 2px; }
+.tip a { color: var(--rx-link, var(--rx-accent)); }
+.info.mini { display: inline-grid; width: 15px; height: 15px; vertical-align: -2px; position: relative; top: -1.5px; margin: 0 1px; border-color: currentColor; color: inherit; font-size: 10px; border-width: 1.3px; }
+.info.mini:hover { color: var(--rx-text); border-color: var(--rx-text); }
+
+/* A section you open on purpose (the helper), closed by default */
+.fold { margin: 10px 12px 0; }
+.fold summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 10px 13px; border-radius: 12px; border: 1px dashed color-mix(in srgb, var(--rx-border) 90%, transparent); cursor: pointer; font-weight: 600; font-size: 13.5px; color: var(--rx-muted); }
+.fold summary::-webkit-details-marker { display: none; }
+.fold summary::after { content: ""; margin-left: auto; align-self: center; width: 7px; height: 7px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg); transition: transform .15s; }
+.fold[open] summary::after { transform: rotate(135deg); }
+.fold summary:hover { color: var(--rx-text); }
+.fold-title { display: flex; flex-direction: column; gap: 1px; }
+.fold summary small { font-weight: 400; }
+.fold > .card { margin: 8px 0 0; }
+
+/* "Keep a second copy" checkbox */
+.check { display: flex; gap: 10px; align-items: flex-start; padding: 0 13px 12px; cursor: pointer; font-size: 13.5px; font-weight: 600; }
+.check input { flex: none; width: 17px; height: 17px; margin: 1px 0 0; accent-color: var(--rx-accent); cursor: pointer; }
+.check small { margin-top: 2px; }

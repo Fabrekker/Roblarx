@@ -36,7 +36,7 @@
             { id: "connections", label: "Connections", art: "people" },
             { id: "website", label: "Website", art: "web" },
             { id: "look", label: "Look", art: "look" },
-            { id: "data", label: "Data", art: "data" },
+            { id: "settings", label: "Settings", art: "gear" },
         ],
         tools: [
             {
@@ -59,18 +59,52 @@
                 settings: [{ key: "cardRings", type: "toggle", label: "Status circles around pictures", hint: "In your own colors (pick them in Look)", default: true }],
             },
             { id: "site", tab: "website", label: "Theme the whole website", hint: "Your theme colors Roblox too (pick one in Look)", group: "general", toggle: "site", default: true },
+            {
+                id: "alerts", tab: "settings", label: "Notifications", hint: "When people you pick join a game or get on",
+                info: ["How fast: live while a Roblox tab is open. Otherwise the people you picked are checked every 5 seconds.", "With the browser fully closed, notifications only keep coming if you turn on \"Keep running when Brave is closed\" (no login, more memory) or the Helper program (less memory, needs your login).", "Quiet by default: only what happens while you're on Roblox. \"Catch me up\" and \"Outside of Roblox\" are extra, if you want them."],
+                group: "alerts", toggle: "enabled", default: true,
+                settings: [
+                    { key: "game", type: "toggle", label: "Joins a game", default: true },
+                    { key: "online", type: "toggle", label: "Comes online", hint: "Off = only when they join a game", default: true },
+                    { key: "page", type: "toggle", label: "While I'm on Roblox", hint: "A card at the top, only for what happens right then", default: true },
+                    { key: "catchup", type: "toggle", label: "Catch me up", hint: "When you open Roblox: one card with who got on while you were away", default: false },
+                    { key: "desktop", type: "toggle", label: "Outside of Roblox", hint: "Windows notifications when you're not on a Roblox page", default: false },
+                ],
+                extra: "alertPeople",
+            },
+            {
+                id: "tray", tab: "settings", label: "Keep running when Brave is closed", hint: "Notifications keep coming, like Steam",
+                info: ["Closing Brave's windows won't fully quit it: a small Brave icon stays in the tray by the clock and it keeps running quietly.", "Roblarx keeps checking the people you picked every 5 seconds, so notifications keep coming.", "It uses a little memory and almost no CPU.", "To fully quit: right-click the Brave icon in the tray > Exit, or turn this off.", "Also needed: in Brave, Settings > System > \"Continue running background apps when Brave is closed\".", "Want less memory? The Helper program (below) does the same with far less memory, but it needs your Roblox login."],
+                group: "general", toggle: "tray", default: false, permission: "background",
+            },
+            {
+                id: "helper", tab: "settings", label: "Helper program (optional)", hint: "Stats + notifications with the browser closed, using far less memory",
+                info: ["What it does: a small Windows program (part of the Roblarx app) that keeps your stats and notifications going while the browser is closed, using far less memory than leaving the browser open. Your PC has to be on.",
+                    "Your login: you paste your Roblox login into the Roblarx app yourself. It's 100% encrypted on your PC with Windows' own encryption, never saved as plain text, can only be opened by your Windows account on this PC, and is only ever sent to Roblox.",
+                    "Being skeptical is smart: your login is the key to your account. Roblarx is open source, so anyone can read exactly what the helper does on its GitHub page. The honest part: no program can protect your login if your PC already has a virus.",
+                    "It only looks things up (who's online, which game), never changes anything on your account. While the browser is open it stands by, so nothing doubles up. Turn it off in the Roblarx app any time and it forgets your login.",
+                    "How to turn it on: open the Roblarx app (Roblarx.exe in the Roblarx folder in your user folder, or run InstallRoblarx again) and click \"Helper (optional)\". Don't have the app? Get InstallRoblarx from Roblarx's GitHub page: github.com/Fabrekker/Roblarx",
+                    "Rather not give your login? Use \"Keep running when Brave is closed\" instead: no login needed, it just uses more memory."],
+                status: "helper",
+            },
+            {
+                id: "history", tab: "settings", label: "Activity history", hint: "Past sessions for stats (what friends played, how long)", group: "general",
+                settings: [{ key: "historyDays", type: "select", label: "Keep it for", default: 30, options: [{ value: "0", label: "Off" }, { value: "7", label: "7 days" }, { value: "30", label: "30 days" }, { value: "90", label: "90 days" }] }],
+                info: ["Where it's kept: on your PC only, inside your browser's own storage for Roblarx. It's never uploaded anywhere.", "The Helper program (if you use it) writes what it sees to a folder, %USERPROFILE%\\Roblarx\\helper, and Roblarx empties it each time it reads it in.", "Up to 20 sessions per friend. Off = only each friend's last session is kept (for the offline details)."],
+            },
             { id: "pins", tab: "connections", label: "Pin buttons", hint: "A pin on each card (Roblox has its own search there)", group: "friendPins", toggle: "pinButtons", default: true },
         ],
     };
 
     root.RoblarxDefaults = () => {
-        const out = { general: { theme: "auto", site: true } };
+        const out = { general: { theme: "auto", site: true, secondCopy: true } };
         for (const c of [...root.RoblarxSchema.statusColors, ...root.RoblarxSchema.customColors]) out.general[c.key] = c.default;
         for (const t of root.RoblarxSchema.tools) {
             const g = (out[t.group] = out[t.group] || {});
             if (t.toggle) g[t.toggle] = t.default;
             for (const s of t.settings || []) g[s.key] = s.default;
         }
+        out.friendPins.searchBox = out.friendPins.searchBox ?? true; // retired switch (Connections page search); kept so saved settings never lose a key
         return out;
     };
 })(typeof globalThis !== "undefined" ? globalThis : this);

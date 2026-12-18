@@ -33,10 +33,13 @@
                 if (Object.keys(data).length) localStorage.setItem(COPY_KEY, JSON.stringify({ app: "Roblarx", savedAt: Date.now(), data }));
             } catch (e) { log("couldn't save the second copy", e); }
         },
+        // Only if "Keep a second copy" is on (Settings > Your data); off = the copy is deleted
+        wanted: () => ((R.settings.all.general || {}).secondCopy !== false),
         keep() {
             let t;
-            R.safety.save();
-            R.store.watch(ch => { if (Object.keys(L.yourData(ch)).length) { clearTimeout(t); t = setTimeout(R.safety.save, 500); } });
+            const now = () => { if (R.safety.wanted()) R.safety.save(); else try { localStorage.removeItem(COPY_KEY); } catch { } };
+            now();
+            R.store.watch(ch => { if (ch.settings || Object.keys(L.yourData(ch)).length) { clearTimeout(t); t = setTimeout(() => R.settings.load().then(now), 500); } });
         },
     };
 
@@ -161,7 +164,7 @@
             const g = ((await details).data || [])[0];
             if (!g) return null;
             const info = {
-                name: g.name || "", by: (g.creator && g.creator.name) || "", about: (g.description || "").replace(/\s+/g, " ").trim().slice(0, 200),
+                name: g.name || "", place: String(g.rootPlaceId || ""), by: (g.creator && g.creator.name) || "", about: (g.description || "").replace(/\s+/g, " ").trim().slice(0, 200),
                 playing: g.playing || 0, size: g.maxPlayers || 0, genre: g.genre_l1 || g.genre || "", updated: g.updated || "", up: 0, down: 0, image: "",
             };
             onPart?.(info);
@@ -202,11 +205,11 @@
     R.waitFor = (find, timeoutMs = 20_000) => new Promise(resolve => {
         const hit = find();
         if (hit) return resolve(hit);
-        let busy = false; // look at most every 300 ms, not on every tiny page change
+        let busy = false; // look once per frame at most: fast, but not on every tiny page change
         const obs = new MutationObserver(() => {
             if (busy) return;
             busy = true;
-            setTimeout(() => { busy = false; const h = find(); if (h) { obs.disconnect(); resolve(h); } }, 300);
+            requestAnimationFrame(() => { busy = false; const h = find(); if (h) { obs.disconnect(); resolve(h); } });
         });
         obs.observe(document.documentElement, { childList: true, subtree: true });
         setTimeout(() => { obs.disconnect(); resolve(null); }, timeoutMs);

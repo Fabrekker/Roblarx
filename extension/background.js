@@ -1,7 +1,7 @@
 // Roblarx in the background (works without a Roblox tab, as long as the browser is open).
 // 1. Self-update: Roblarx is loaded straight from its folder, so once a minute this checks whether the folder's version
 //    number changed and reloads the extension. Reloading keeps all saved data; only removing the extension clears it.
-// 2. Keeping watch: every 2 minutes it looks up who's playing what, so play time is right and statuses are already there
+// 2. Keeping watch: every 2 minutes it looks up who's playing what (every minute for the people picked for notifications), so play time is right and statuses are already there
 //    when you open Roblox. Lookups only, about 1 small request per 50 connections each time.
 importScripts("core/logic.js", "core/schema.js", "core/net.js");
 const L = globalThis.RoblarxLogic, Net = globalThis.RoblarxNet;
@@ -29,7 +29,9 @@ const memory = {}; // what's newer than the last save
 function note(me, presence) {
     line = line.then(async () => {
         const key = `play:${me}`;
-        const r = L.trackPlaying(memory[key] || (await get(key)), presence, Date.now());
+        const days = Number((((await get("settings")) || {}).general || {}).historyDays ?? 30);
+        const before = memory[key] || (await get(key)), r = L.trackPlaying(before, presence, Date.now(), days);
+        await alert(me, before, r.play, presence);
         memory[key] = r.play;
         if (r.changed || Date.now() - savedAt > 60_000) { savedAt = Date.now(); await chrome.storage.local.set({ [key]: r.play }); }
     }).catch(() => { });
@@ -46,6 +48,91 @@ function clue(m) {
     }).catch(() => { });
     return line;
 }
+
+// ---------- Notifications ----------
+// Is a Roblox tab open and in front right now? (the tabs tell us every few seconds while they're visible)
+async function onRoblox() { return Date.now() - ((await chrome.storage.session.get("here")).here || 0) < 20_000; }
+async function catchUp(me) { // "Catch me up": everything saved while you were away, as one card
+    const cfg = { ...globalThis.RoblarxDefaults().alerts, ...(((await get("settings")) || {}).alerts || {}) }, k = `missed:${me}`, missed = (await get(k)) || [];
+    if (!missed.length) return;
+    await chrome.storage.local.remove(k);
+    if (cfg.enabled !== false && cfg.catchup === true) await chrome.storage.local.set({ [`alert:${me}`]: { kind: "missed", at: Date.now(), items: missed.slice(-12) } });
+}
+const told = {}; // id + kind -> when: the same news about the same person at most every 5 minutes
+async function alert(me, before, after, presence) {
+    const s = ((await get("settings")) || {}).alerts || {}, defaults = globalThis.RoblarxDefaults().alerts;
+    const cfg = { ...defaults, ...s };
+    if (cfg.enabled === false) return;
+    const watch = (await get(`alerts:${me}`)) || [];
+    const news = L.alertsFrom(before, after, watch, cfg, Date.now()).filter(n => Date.now() - (told[n.id + n.kind] || 0) > 5 * 60_000);
+    if (!news.length) return;
+    const cache = (await get(`friends:${me}`)) || { list: [] }, byId = new Map(cache.list.map(f => [String(f.id), f]));
+    for (const n of news) {
+        told[n.id + n.kind] = Date.now();
+        const f = byId.get(n.id) || {}, name = f.displayName || f.name || "Someone";
+        const a = { ...n, at: Date.now(), name, username: f.name || "", head: (cache.heads || {})[n.id] || "", join: L.canJoin(presence[n.id]) };
+        if (await onRoblox()) { if (cfg.page !== false) await chrome.storage.local.set({ [`alert:${me}`]: a }); continue; }
+        if (cfg.catchup === true) { const k = `missed:${me}`, m = ((await get(k)) || []).filter(x => !(x.id === a.id && x.kind === a.kind)); await chrome.storage.local.set({ [k]: m.concat(a).slice(-20) }); }
+        if (cfg.desktop === true && chrome.notifications) await desktop(n, a, f);
+    }
+}
+// Windows draws the notification itself; what we choose: their picture as the icon, their name + the game as the title,
+// and a small line under it. Kept compact (owner: a big game picture made it "way too big").
+async function picture(url) { // Roblox's pictures as data the notification can show (falls back to the Roblarx icon)
+    try {
+        if (!/^https:\/\/[a-z0-9]+\.rbxcdn\.com\//.test(url || "")) return "";
+        const r = await fetch(url); if (!r.ok) return "";
+        const b = new Uint8Array(await r.arrayBuffer()); if (b.length > 2_000_000) return "";
+        let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+        return `data:${r.headers.get("content-type") || "image/png"};base64,${btoa(s)}`;
+    } catch { return ""; }
+}
+async function desktop(n, a, f) { // compact: their picture, "Ari joined Tycoon Life", @username + time
+    const game = n.kind === "game", icon = (await picture(a.head)) || "icons/icon128.png";
+    const at = new Date(a.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+    chrome.notifications.create(`roblarx:${n.id}:${a.at}`, {
+        type: "basic", iconUrl: icon, priority: 0,
+        title: game ? `${a.name} joined ${n.game || "a game"}` : `${a.name} is online`,
+        message: `${f.name ? `@${f.name} · ` : ""}${at}`,
+        contextMessage: "Roblarx · click to see their profile",
+    });
+}
+if (chrome.notifications) chrome.notifications.onClicked.addListener(id => {
+    const m = /^roblarx:(\d+):/.exec(id);
+    if (m) chrome.tabs.create({ url: `https://www.roblox.com/users/${m[1]}/profile` });
+    chrome.notifications.clear(id);
+});
+
+// ---------- The helper program (optional, Windows) ----------
+// Roblarx is the boss of settings: it sends the helper who you are, your friends, who's picked and your switches. The
+// helper sends back what it logged while the browser was closed. While the browser is open the helper stands by.
+let helperTried = 0;
+async function helperSync() {
+    const known = (await get("helper")) || {};
+    if (!known.present && Date.now() - helperTried < 10 * 60_000) return; // not installed: look again every 10 minutes
+    helperTried = Date.now();
+    const me = await get("me"); if (!me || !chrome.runtime.sendNativeMessage) return;
+    const s = (await get("settings")) || {}, al = { ...globalThis.RoblarxDefaults().alerts, ...(s.alerts || {}) };
+    const cache = (await get(`friends:${me.id}`)) || { list: [] }, picked = al.enabled === false ? [] : ((await get(`alerts:${me.id}`)) || []);
+    const config = { me: String(me.id), friends: cache.list.map(f => String(f.id)), names: Object.fromEntries(cache.list.map(f => [String(f.id), f.displayName || f.name || ""])), picked,
+        game: al.game !== false, online: al.online !== false, notify: al.enabled !== false && al.desktop === true, at: Date.now() };
+    let r;
+    try { r = await chrome.runtime.sendNativeMessage("com.roblarx.helper", { type: "sync", config }); }
+    catch { if (known.present) await chrome.storage.local.set({ helper: { present: false, at: Date.now() } }); return; }
+    if (!r || r.error) return;
+    if (r.events && r.events.length) {
+        const key = `play:${me.id}`, cur = memory[key] || (await get(key)) || {};
+        const done = L.replayHelper(cur, r.events, picked, al, Number((s.general || {}).historyDays ?? 30));
+        memory[key] = done.play; await chrome.storage.local.set({ [key]: done.play });
+        if (al.catchup === true && done.news.length) { // "Catch me up" also covers what the helper saw
+            const k = `missed:${me.id}`, byId = new Map(cache.list.map(f => [String(f.id), f])), m = (await get(k)) || [];
+            const add = done.news.map(n => { const f = byId.get(n.id) || {}; return { ...n, name: f.displayName || f.name || "Someone", username: f.name || "", head: (cache.heads || {})[n.id] || "" }; });
+            await chrome.storage.local.set({ [k]: m.concat(add).slice(-20) });
+        }
+    }
+    await chrome.storage.local.set({ helper: { present: true, at: Date.now(), loggedIn: !!r.loggedIn, paused: !!r.paused, problem: (r.status && r.status.problem) || "", lastCheck: (r.status && r.status.at) || 0, version: r.version || "" } });
+}
+chrome.runtime.onStartup.addListener(() => { helperTried = 0; helperSync(); });
 
 async function watch() {
     const health = (ok, text) => chrome.storage.local.set({ watch: { at: Date.now(), ok, text } });
@@ -64,15 +151,42 @@ async function watch() {
         await note(me.id, now);
         await chrome.storage.local.set({ [`status:${me.id}`]: { at: Date.now(), map: L.notOffline(now) } });
         await health(true, "");
+        helperSync();
     } catch (e) {
         if (Net.pausedUntil() > Date.now()) await chrome.storage.session.set({ wait: Math.max(Net.pausedUntil(), Date.now() + 5 * 60_000) });
         await health(false, "Roblox didn't answer");
     }
 }
 
-chrome.alarms.onAlarm.addListener(a => { if (a.name === UPDATE) checkUpdate(); else if (a.name === WATCH) return watch(); });
+// The people picked for notifications: checked every 5 seconds, page or no page, so news arrives within ~5 s.
+// One small lookup each time (up to 50 people). The loop also keeps this background part awake; if the browser put it to
+// sleep anyway, the 1-minute alarm starts it again.
+let fast = null;
+function fastLoop() {
+    if (fast) return;
+    const tick = async () => {
+        const go = await watchPicked();
+        fast = go ? setTimeout(tick, 5_000) : null;
+    };
+    fast = setTimeout(tick, 1000);
+}
+async function watchPicked() { // true = keep going
+    try {
+        const s = ((await get("settings")) || {}).alerts || {};
+        if (s.enabled === false || ((await get("settings")) || {}).friendPins?.background === false) return false;
+        if (Date.now() < ((await chrome.storage.session.get("wait")).wait || 0)) return true; // Roblox asked for a break: wait it out
+        const me = await get("me"), picked = me && (await get(`alerts:${me.id}`));
+        if (!picked || !picked.length) return false;
+        await note(me.id, await Net.presence(picked.slice(0, 50)));
+        return true;
+    } catch { if (Net.pausedUntil() > Date.now()) await chrome.storage.session.set({ wait: Math.max(Net.pausedUntil(), Date.now() + 5 * 60_000) }); return true; }
+}
+chrome.alarms.onAlarm.addListener(a => { if (a.name === UPDATE) { checkUpdate(); fastLoop(); helperSync(); } else if (a.name === WATCH) return watch(); });
+chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && Object.keys(c).some(k => /^alerts:|^settings$/.test(k))) fastLoop(); }); // picked someone: start right away
+fastLoop();
 // Open Roblox tabs check more often: they pass on what they see
 chrome.runtime.onMessage.addListener((m, from) => {
     if (from.id !== chrome.runtime.id || !m || !/^\d+$/.test(m.me || "")) return;
     if (m.type === "presence") note(m.me, m.presence); else if (m.type === "clue") clue(m);
+    else if (m.type === "here") { chrome.storage.session.set({ here: Date.now() }); if (m.opened) catchUp(m.me); }
 });
