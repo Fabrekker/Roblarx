@@ -31,7 +31,11 @@ switched off.
 ## Safe and private
 - **It only looks.** Roblarx reads the same things Roblox's own pages do. It never joins, sends, buys or changes anything by itself.
 - **It never sees your password or login.** The extension doesn't ask for them.
-- **Your data stays with you**, in your own browser. Nothing is sent to us. There's a backup button if you want a copy.
+- **Your data is for you only.** What Roblarx remembers (the activity log, play times, your settings) stays on your own PC. Nothing is sent to
+  us or anyone else, and there's a backup button if you want a copy.
+- **Don't want it to remember things? Turn it off.** Switch off **Activity log** and **Keep track in the background**, or set how many days
+  it's kept.
+- **If you use the optional helper, your login is 100% encrypted** and only your own Windows account can open it.
 - **It only runs on www.roblox.com.** The "scripting" permission is there for one thing: putting an update into the Roblox tabs you already
   have open, so you don't have to refresh.
 - **Open source.** Don't take our word for it: the [extension](extension) and the [Windows app](app) are right here to read.
