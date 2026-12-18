@@ -49,8 +49,7 @@ It only accepts a file that matches the fingerprint published with it, and refus
 Your browser already does everything the helper does. The helper does it without the browser: it's a small Windows program for people who
 want notifications and stats while their browser is *closed*.
 
-**Why some people like it:** memory. Keeping a browser open in the background easily takes hundreds of MB, often much more. The helper runs on
-about 40 MB, so you can leave it on all day.
+**Why some people like it:** it uses hardly any memory, so you can leave it on all day without noticing it.
 
 **The catch:** outside the browser there's no signed-in Roblox page to look things up with, so the helper needs your Roblox login cookie.
 That cookie is the key to your account. If that makes you skeptical, good: that's a smart reaction, and skipping the helper is completely
@@ -63,8 +62,8 @@ If you do want it, this is how your login is treated:
 - Be honest with yourself about one thing: no program can protect a login on a PC that already has a virus.
 
 It's off unless you turn it on (open **Roblarx**, then **Helper (optional)**), and it doesn't start with Windows unless you switch that on.
-Want notifications with the browser closed but no login? Use **Keep running when Brave is closed** in Roblarx's settings. It uses more
-memory, and that's the only downside.
+Want notifications with the browser closed but no login? Turn on **Keep running** in Roblarx's settings: your browser then stays on quietly in
+the background.
 
 ## Get Roblarx
 Takes about a minute, only once:
