@@ -35,6 +35,15 @@ static class Tray
         Helper.ForgetLogin(); Helper.Status(false, "turned off"); Helper.Note("turned off, login forgotten");
     }
 
+    // After the app updated itself: a running helper stops and starts again from the new app (nothing shows up)
+    public static void Restart()
+    {
+        if (!Enabled || !Running) return;
+        try { using (var stop = EventWaitHandle.OpenExisting("Roblarx-helper-stop-" + Folder())) stop.Set(); } catch { return; }
+        for (int i = 0; i < 40 && Running; i++) Thread.Sleep(250);
+        if (!Running) Process.Start(new ProcessStartInfo(App, "--helper") { UseShellExecute = false });
+    }
+
     // --helper: run in the tray
     public static int RunTray()
     {

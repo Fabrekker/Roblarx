@@ -25,7 +25,7 @@ the whole site your own colors.
 3. Follow the 3 short steps it shows to add it to your browser. Leave **Developer mode** on, or the browser turns Roblarx off.
 
 ## Updates
-Automatic. New versions arrive within a few minutes, and your order, colors and settings stay. To turn that off, open **Roblarx** in the
+Automatic. New versions arrive within a few minutes, and your order, colors and settings stay. The Roblarx app (the launcher) can update itself too: tick **Automatic launcher updates** in the app, only needed if you use the helper. It's off by default; **Check for updates** works either way. Launcher updates happen quietly (no window, no pop-up), only while you're not using it, and only to a file that matches the fingerprint published with it. To turn that off, open **Roblarx** in the
 Roblarx folder in your user folder. Don't delete or move that folder.
 
 ## Safe and private

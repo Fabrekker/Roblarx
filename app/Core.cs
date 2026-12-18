@@ -11,6 +11,7 @@ using System.Linq;
 using System.Net;
 using System.Reflection;
 using System.Security;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -65,13 +66,19 @@ static class Core
     static bool UpdateNow(Action<int> step)
     {
         step(0);
+        try { File.Delete(Path.Combine(Folder, OldApp)); } catch { } // the app from before the last self-update, once nothing runs it
         var have = Installed();
         // the same question "git" asks: which change is the newest?
         var found = Regex.Match(Encoding.ASCII.GetString(Get(Site + "/" + Repo + ".git/info/refs?service=git-upload-pack", 4 << 20)), "([0-9a-f]{40}) refs/heads/main");
         if (!found.Success) throw new Exception("GitHub gave an odd answer");
         string sha = found.Groups[1].Value;
         if (have != null && File.Exists(StateFile) && File.ReadAllText(StateFile).Trim() == sha) return false;
-        var files = Unpack(Get(Zip + "/" + Repo + "/zip/" + sha, 30 << 20));
+        var zip = Get(Zip + "/" + Repo + "/zip/" + sha, 30 << 20);
+        // The app first: a newer app may be what accepts a newer extension
+        bool appDone = true;
+        if (AppAutoUpdates && string.Equals(Me, Path.Combine(Folder, AppName), StringComparison.OrdinalIgnoreCase))
+            try { appDone = UpdateApp(zip); } catch (Exception e) { appDone = false; Note("Couldn't update the app: " + e.Message); }
+        var files = Unpack(zip);
         step(1);
         var version = Check(files);
         bool newer = have == null || version > have;
@@ -88,8 +95,76 @@ static class Core
                 if (!files.ContainsKey(old.Substring(Extension.Length + 1).Replace('\\', '/'))) File.Delete(old);
             Note("Roblarx " + version + " is in place");
         }
-        File.WriteAllText(StateFile, sha);
+        if (appDone) File.WriteAllText(StateFile, sha); // otherwise: try again at the next check
         return newer;
+    }
+
+    // ---------- The app updates itself too: quietly, no window, no pop-up, no tray icon ----------
+    public const string OldApp = "Roblarx.old.exe";
+    // Only when it's not in use: the app window closed, and the helper either off or standing by (browser open). Waiting more than a
+    // day for that: the helper restarts anyway (its icon blinks for a second, nothing is missed: it remembers where it left off).
+    static bool InUse()
+    {
+        string app = Path.Combine(Folder, AppName);
+        bool window = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(AppName)).Any(p => { try { return p.Id != Process.GetCurrentProcess().Id && p.MainWindowHandle != IntPtr.Zero && string.Equals(p.MainModule.FileName, app, StringComparison.OrdinalIgnoreCase); } catch { return false; } });
+        if (window) return true;
+        if (!Tray.Running || Helper.BrowserOn()) return false;
+        string since = Path.Combine(Folder, "app-waiting.txt"); long t;
+        if (!File.Exists(since) || !long.TryParse(File.ReadAllText(since), out t)) { File.WriteAllText(since, DateTime.UtcNow.Ticks.ToString()); return true; }
+        return DateTime.UtcNow - new DateTime(t, DateTimeKind.Utc) < TimeSpan.FromDays(1);
+    }
+    // "Automatic launcher updates": off unless the person turns it on (it only matters for the helper). Kept in a file, so it stays
+    // through launcher updates and reinstalls.
+    public static bool AppAutoUpdates
+    {
+        get { return File.Exists(Path.Combine(Folder, "app-updates-on")); }
+        set { string f = Path.Combine(Folder, "app-updates-on"); if (!value) File.Delete(f); else File.WriteAllText(f, "Automatic launcher updates are on"); }
+    }
+    public class AppRelease { public Version Version; public string Print; }
+    // "Check for updates": is a newer launcher out? (null = this one is the newest)
+    public static AppRelease CheckApp()
+    {
+        var found = Regex.Match(Encoding.ASCII.GetString(Get(Site + "/" + Repo + ".git/info/refs?service=git-upload-pack", 4 << 20)), "([0-9a-f]{40}) refs/heads/main");
+        if (!found.Success) throw new Exception("GitHub gave an odd answer");
+        return NewerApp(Get(Zip + "/" + Repo + "/zip/" + found.Groups[1].Value, 30 << 20));
+    }
+    // "Install": the person asked for it, so it happens now; the window opens again from the new launcher
+    public static void InstallApp(AppRelease a) { PutAppInPlace(a); Tray.Restart(); }
+    static bool UpdateApp(byte[] zip)
+    {
+        var a = NewerApp(zip);
+        if (a == null) return true; // nothing newer
+        if (InUse()) return false; // try again at the next check
+        PutAppInPlace(a); Tray.Restart(); // the helper, if it's on, switches to the new app
+        return true;
+    }
+    static AppRelease NewerApp(byte[] zip)
+    {
+        Dictionary<string, object> info = null;
+        using (var z = new ZipArchive(new MemoryStream(zip)))
+            foreach (var e in z.Entries)
+                if (Regex.IsMatch(e.FullName, "^[^/]+/app-release\\.json$") && e.Length < 4096)
+                    using (var r = new StreamReader(e.Open())) info = Json(r.ReadToEnd());
+        Version want;
+        if (info == null || !Version.TryParse(Text(info, "version"), out want) || want <= new Version(Build.AppVersion)) return null;
+        string print = Text(info, "sha256").ToLowerInvariant();
+        if (!Regex.IsMatch(print, "^[0-9a-f]{64}$")) throw new Exception("the new app's fingerprint is odd");
+        return new AppRelease { Version = want, Print = print };
+    }
+    static void PutAppInPlace(AppRelease a)
+    {
+        Version want = a.Version; string print = a.Print;
+        var exe = Get(Site + "/" + Repo + "/releases/download/app-" + want + "/InstallRoblarx.exe", 8 << 20);
+        using (var h = SHA256.Create()) if (BitConverter.ToString(h.ComputeHash(exe)).Replace("-", "").ToLowerInvariant() != print) throw new Exception("the new app doesn't match its fingerprint");
+        string app = Path.Combine(Folder, AppName), fresh = app + ".new", old = Path.Combine(Folder, OldApp);
+        File.WriteAllBytes(fresh, exe);
+        var v = FileVersionInfo.GetVersionInfo(fresh);
+        if (v.ProductName != "Roblarx" || v.FileVersion != want.ToString()) { File.Delete(fresh); throw new Exception("that isn't the Roblarx app"); }
+        if (File.Exists(old)) File.Delete(old);
+        File.Move(app, old); // a running app can be renamed, just not overwritten
+        File.Move(fresh, app);
+        Note("Roblarx app " + want + " is in place");
+        try { File.Delete(Path.Combine(Folder, "app-waiting.txt")); } catch { }
     }
 
     static Dictionary<string, byte[]> Unpack(byte[] zip)
@@ -138,12 +213,14 @@ static class Core
     public static void Install(Action<int> step)
     {
         Directory.CreateDirectory(Folder);
+        bool wasOff = Schtasks("/Query", "/TN", Task) == 0 && !AutoUpdates; // installing again keeps "Automatic extension updates" as it was
         Update(step);
         if (step != null) step(3);
         string app = Path.Combine(Folder, AppName);
         if (!string.Equals(Me, app, StringComparison.OrdinalIgnoreCase))
             for (int tries = 0; ; tries++) { try { File.Copy(Me, app, true); Unblock(app); break; } catch (IOException) { if (tries == 10) throw; Schtasks("/End", "/TN", Task); Thread.Sleep(500); } }
         Schedule(app);
+        if (wasOff) Schtasks("/Change", "/TN", Task, "/DISABLE");
     }
     static void Unblock(string file) { try { Native.DeleteFile(file + ":Zone.Identifier"); } catch { } } // it's the copy the person just chose to run
 
@@ -180,7 +257,7 @@ static class Core
     {
         Schtasks("/End", "/TN", Task); Schtasks("/Delete", "/TN", Task, "/F");
         if (Directory.Exists(Extension) && File.Exists(Path.Combine(Extension, "manifest.json"))) Directory.Delete(Extension, true);
-        foreach (var f in new[] { "state.txt", "updates.log" }) File.Delete(Path.Combine(Folder, f));
+        foreach (var f in new[] { "state.txt", "updates.log", "app-waiting.txt", "app-updates-on", OldApp, AppName + ".new" }) try { File.Delete(Path.Combine(Folder, f)); } catch { }
         try { if (Directory.Exists(Helper.Dir)) Directory.Delete(Helper.Dir, true); } catch { }
         try { File.Delete(Path.Combine(Folder, AppName)); Directory.Delete(Folder); } catch { /* this app runs from there: the folder can be deleted by hand */ }
     }

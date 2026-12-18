@@ -39,7 +39,7 @@ static class App
             if (mode == "--switch") { Core.AutoUpdates = !Core.AutoUpdates; Console.WriteLine(Core.AutoUpdates ? "ON" : "OFF"); return 0; }
             if (mode == "--uninstall") { Tray.TurnOff(); Core.Uninstall(); return 0; }
             if (mode == "--helper") return Tray.RunTray();
-            if (mode == "--helper-login") { var why = Helper.SetLogin(Console.In.ReadLine()); Console.WriteLine(why ?? "saved"); return why == null ? 0 : 1; } // reads the login from input, never from the command line
+            if (mode == "--helper-login") { var why = Helper.SetLogin(Console.In.ReadLine()); Console.WriteLine(why ?? "saved: " + Helper.Account); return why == null ? 0 : 1; } // reads the login from input, never from the command line
             if (mode == "--helper-check") { var c = Helper.Check(args.Skip(1).Where(a => System.Text.RegularExpressions.Regex.IsMatch(a, @"^\d+$"))); Console.WriteLine(c == null ? "failed" : c.Count + " changes"); return 0; }
         }
         catch (Exception e) { Core.Note("Couldn't update: " + e.Message); Console.WriteLine(e.Message); return 1; }
@@ -196,14 +196,88 @@ class Win : Window
     void Manage()
     {
         var on = new ToggleButton { IsChecked = Core.AutoUpdates, Template = SwitchLook(), Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center };
-        on.Click += (o, e) => { bool want = on.IsChecked == true; ThreadPool.QueueUserWorkItem(x => { try { Core.AutoUpdates = want; } catch { } }); };
+        on.Click += (o, e) => { bool want = on.IsChecked == true; if (launcherTick != null) launcherTick.IsEnabled = want; ThreadPool.QueueUserWorkItem(x => { try { Core.AutoUpdates = want; } catch { } }); };
+        launcherWanted = on.IsChecked == true;
         var row = new DockPanel(); DockPanel.SetDock(on, Dock.Right); row.Children.Add(on);
-        row.Children.Add(new StackPanel { Children = { T("Automatic updates", 14, true, Ink, new Thickness(0)), T("New versions arrive by themselves within a few minutes", 12.5, false, Quiet, new Thickness(0, 1, 0, 0)) } });
+        TextBlock extTip;
+        var extInfo = InfoDot(new[] {
+            "Updates Roblarx itself: the extension in your browser. New versions arrive within a few minutes, get checked first (only lookups on roblox.com, nothing extra allowed), and your browser switches over by itself.",
+            "Your order, colors and settings stay through every update.",
+            "Off: Roblarx stays on the version you have. The launcher updates below use the same check, so they pause too." }, out extTip);
+        shotExtTip = extTip;
+        row.Children.Add(new StackPanel { Margin = new Thickness(0, 0, 14, 0), Children = { new StackPanel { Orientation = Orientation.Horizontal, Children = { T("Automatic extension updates", 14, true, Ink, new Thickness(0)), extInfo } }, T("Keeps Roblarx in your browser up to date by itself", 12.5, false, Quiet, new Thickness(0, 1, 0, 0)) } });
         var foot = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 0) };
         foot.Children.Add(Btn("How to add it to a browser", false, Add)); var hp = Btn(Tray.Enabled ? "Helper: on" : "Helper (optional)", false, HelperScreen); hp.Margin = new Thickness(8, 0, 0, 0); foot.Children.Add(hp); var un = Btn("Uninstall", false, Remove); un.Margin = new Thickness(8, 0, 0, 0); foot.Children.Add(un);
-        var r = Img(Art.R(false), 96);
-        Show(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(40, 0, 40, 30), Children = { r, T("Roblarx is installed", 24, true, Ink, new Thickness(0, 10, 0, 0), TextAlignment.Center), T("Version " + Core.Installed(), 14, false, Quiet, new Thickness(0, 2, 0, 18), TextAlignment.Center), Box(row, new Thickness(0)), foot } });
+        var r = Img(Art.R(false), 80);
+        tall = true;
+        Show(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(40, 0, 40, 30), Children = { r, T("Roblarx is installed", 24, true, Ink, new Thickness(0, 10, 0, 0), TextAlignment.Center), T("Version " + Core.Installed(), 14, false, Quiet, new Thickness(0, 2, 0, 18), TextAlignment.Center), Box(row, new Thickness(0)), Box(LauncherPart(), new Thickness(0, 10, 0, 0)), foot } });
         Pop(r, .5, 520, -16);
+    }
+    // ---------- The launcher (this app): automatic updates + check for updates ----------
+    Core.AppRelease shotFound; // pictures only
+    ToggleButton launcherTick; bool launcherWanted = true; // the launcher's automatic updates ride on the same check: greyed out while that's off
+    TextBlock shotTip, shotExtTip; // pictures only: the hover texts, drawn on their own
+    UIElement LauncherPart()
+    {
+        var tick = new ToggleButton { IsChecked = Core.AppAutoUpdates, Template = TickLook(), Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 9, 0) };
+        tick.Click += (o, e) => { try { Core.AppAutoUpdates = tick.IsChecked == true; } catch { } };
+        launcherTick = tick; tick.IsEnabled = launcherWanted; tick.IsEnabledChanged += (o, e) => tick.Opacity = tick.IsEnabled ? 1 : .45; tick.Opacity = tick.IsEnabled ? 1 : .45;
+        TextBlock tipText;
+        var info = InfoDot(new[] {
+            "Two kinds of updates: Automatic extension updates (above) update Roblarx in your browser. This one updates the launcher: this app, which also runs the helper.",
+            "Turn this on only if you use the helper and want it to update by itself. Not using the helper? Leave it off: the launcher only matters for the helper.",
+            "How it updates: every couple of minutes the launcher checks Roblarx's GitHub page. When there's a newer launcher, it downloads it and checks it against the fingerprint published with it (anything that doesn't match is refused), then swaps it in quietly: no window, no pop-up, and only while you're not using it.",
+            "Why: the launcher runs the helper. Updates keep the helper working with new Roblarx versions and bring fixes.",
+            "Off: nothing changes by itself. Use Check for updates whenever you like. It uses the same check as Automatic extension updates above, so it only works while that one is on." }, out tipText);
+        shotTip = tipText;
+        var said = new TextBlock { FontSize = 12.5, Foreground = Quiet, Margin = new Thickness(0, 1, 0, 0), Text = "Keeps this app and the helper up to date · launcher " + Build.AppVersion, TextWrapping = TextWrapping.Wrap };
+        var title = new StackPanel { Orientation = Orientation.Horizontal, Children = { tick, T("Automatic launcher updates", 14, true, Ink, new Thickness(0)), info } };
+        var left = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title, new Border { Margin = new Thickness(27, 0, 0, 0), Child = said } } };
+        var right = new Border { VerticalAlignment = VerticalAlignment.Center };
+        Action<Core.AppRelease> ready = null;
+        Action check = null; check = () =>
+        {
+            said.Text = "Checking..."; said.Foreground = Quiet; right.Child = null;
+            new Thread(() => { Core.AppRelease a = null; string fail = null; try { a = Core.CheckApp(); } catch (Exception e) { fail = e.Message; }
+                Dispatcher.Invoke(() => { if (fail != null) { said.Text = "Couldn't check (" + fail + ")"; said.Foreground = C("#ff8a80"); right.Child = Btn("Try again", false, () => { }); ((Button)right.Child).Click += (o, e) => check(); }
+                    else if (a == null) { said.Text = "You're up to date (launcher " + Build.AppVersion + ")"; said.Foreground = C("#7ee2a8"); right.Child = Btn("Check for updates", false, () => { }); ((Button)right.Child).Click += (o, e) => check(); }
+                    else ready(a); }); }) { IsBackground = true }.Start();
+        };
+        ready = a =>
+        {
+            said.Text = "Launcher " + a.Version + " is ready (you have " + Build.AppVersion + ")"; said.Foreground = C("#8fb0ff");
+            right.Child = Btn("Install", true, () =>
+            {
+                said.Text = "Installing..."; said.Foreground = Quiet; right.Child = null;
+                new Thread(() => { string fail = null; try { Core.InstallApp(a); } catch (Exception e) { fail = e.Message; }
+                    Dispatcher.Invoke(() => { if (fail != null) { said.Text = "Couldn't install (" + fail + ")"; said.Foreground = C("#ff8a80"); right.Child = Btn("Try again", false, () => { }); ((Button)right.Child).Click += (o, e) => ready(a); return; }
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(System.IO.Path.Combine(Core.Folder, Core.AppName)) { UseShellExecute = false }); Close(); }); }) { IsBackground = true }.Start();
+            });
+        };
+        var checkBtn = Btn("Check for updates", false, () => check()); checkBtn.ToolTip = Tip("Looks for a newer launcher right now. You choose whether to install it.");
+        right.Child = checkBtn;
+        if (shotFound != null) ready(shotFound);
+        var row = new DockPanel(); DockPanel.SetDock(right, Dock.Right); row.Children.Add(right); row.Children.Add(left);
+        return row;
+    }
+    // A small (i): hover it to read what something does
+    Border InfoDot(string[] lines, out TextBlock text)
+    {
+        var t = new TextBlock { TextWrapping = TextWrapping.Wrap, MaxWidth = 330, FontSize = 12.5, Foreground = Ink, LineHeight = 18 };
+        foreach (var line in lines) { if (t.Inlines.Count > 0) { t.Inlines.Add(new System.Windows.Documents.LineBreak()); t.Inlines.Add(new System.Windows.Documents.LineBreak()); } t.Inlines.Add(line); }
+        var dot = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), BorderBrush = Quiet, BorderThickness = new Thickness(1.4), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Help, Background = Brushes.Transparent,
+            Child = new TextBlock { Text = "i", FontSize = 11.5, FontWeight = FontWeights.Bold, FontFamily = new FontFamily("Georgia"), Foreground = Quiet, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -1, 0, 0) },
+            ToolTip = Tip(t) };
+        ToolTipService.SetInitialShowDelay(dot, 120); ToolTipService.SetShowDuration(dot, 60000);
+        text = t; return dot;
+    }
+    static ToolTip Tip(object content) { return new ToolTip { Content = content, Background = C("#2b2e35"), Foreground = Ink, BorderBrush = Line, Padding = new Thickness(12, 10, 12, 10), HasDropShadow = true }; }
+    static ControlTemplate TickLook() // our own tick box: rounded square, blue with a white tick when on
+    {
+        var face = new FrameworkElementFactory(typeof(Border)); face.Name = "f"; face.SetValue(WidthProperty, 18.0); face.SetValue(HeightProperty, 18.0); face.SetValue(Border.CornerRadiusProperty, new CornerRadius(5)); face.SetValue(Border.BackgroundProperty, Brushes.Transparent); face.SetValue(Border.BorderBrushProperty, C("#6b6f7a")); face.SetValue(Border.BorderThicknessProperty, new Thickness(1.5));
+        var mark = new FrameworkElementFactory(typeof(System.Windows.Shapes.Path)); mark.Name = "m"; mark.SetValue(System.Windows.Shapes.Path.DataProperty, Geometry.Parse("M3.5 8.5 L7 12 L13.5 4.5")); mark.SetValue(Shape.StrokeProperty, Brushes.White); mark.SetValue(Shape.StrokeThicknessProperty, 2.2); mark.SetValue(Shape.StrokeStartLineCapProperty, PenLineCap.Round); mark.SetValue(Shape.StrokeEndLineCapProperty, PenLineCap.Round); mark.SetValue(Shape.StrokeLineJoinProperty, PenLineJoin.Round); mark.SetValue(VisibilityProperty, Visibility.Hidden); face.AppendChild(mark);
+        var t = new ControlTemplate(typeof(ToggleButton)) { VisualTree = face }; var on = new Trigger { Property = ToggleButton.IsCheckedProperty, Value = true };
+        on.Setters.Add(new Setter(Border.BackgroundProperty, Blue, "f")); on.Setters.Add(new Setter(Border.BorderBrushProperty, Blue, "f")); on.Setters.Add(new Setter(VisibilityProperty, Visibility.Visible, "m")); t.Triggers.Add(on); return t;
     }
     static ControlTemplate SwitchLook()
     {
@@ -213,12 +287,15 @@ class Win : Window
         on.Setters.Add(new Setter(Border.BackgroundProperty, Blue, "f")); on.Setters.Add(new Setter(HorizontalAlignmentProperty, HorizontalAlignment.Right, "k")); t.Triggers.Add(on); return t;
     }
     // ---------- The helper (optional): warning first, then the login, then on ----------
+    string shotAccount; // pictures only: shows the "helper is on" screen with a made-up name
     public void HelperScreen()
     {
-        if (Tray.Enabled && Helper.HasLogin)
+        string who = shotAccount ?? Helper.Account;
+        if (shotAccount != null || (Tray.Enabled && Helper.HasLogin))
         {
             Show(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(50, 0, 50, 30), Children = {
                 T("The helper is on", 22, true, Ink, new Thickness(0, 0, 0, 6), TextAlignment.Center),
+                T(who == "" ? "Signed in" : "Signed in as " + who, 15, true, C("#8fb0ff"), new Thickness(0, 0, 0, 8), TextAlignment.Center),
                 T("It keeps your stats and notifications going while the browser is closed (the PC has to be on). Look for the Roblarx icon in the tray by the clock.", 14, false, Quiet, new Thickness(0, 0, 0, 18), TextAlignment.Center),
                 new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Children = { Btn("Turn it off", false, () => { Tray.TurnOff(); Manage(); }), new Border { Width = 8 }, Btn("Change login", false, () => { Helper.ForgetLogin(); HelperScreen(); }), new Border { Width = 8 }, Btn("Back", true, Manage) } } } });
             return;
@@ -263,7 +340,11 @@ class Win : Window
             var b = new RenderTargetBitmap((int)(Width * 1.5), (int)(Height * 1.5), 144, 144, PixelFormats.Pbgra32); b.Render((Visual)Content); var p = new PngBitmapEncoder(); p.Frames.Add(BitmapFrame.Create(b)); using (var s = File.Create(System.IO.Path.Combine(dir, name + ".png"))) p.Save(s); };
         Welcome(); snap("1-welcome", 900);
         Show(Installing()); Reached(0); snap("2-start", 500); Reached(1); Reached(2); snap("3-halfway", 170); snap("3b-halfway", 700); Reached(3); Reached(4); snap("4-done", 900);
-        Add(); snap("5-add", 600); Manage(); snap("6-installed", 900); HelperScreen(); snap("8-helper", 700); Remove(); snap("7-remove", 500); Close();
+        Add(); snap("5-add", 600); Manage(); snap("6-installed", 900);
+        shotFound = new Core.AppRelease { Version = new Version(1, 4, 0) }; Manage(); snap("6b-update-ready", 700); shotFound = null;
+        foreach (var pair in new[] { Tuple.Create(shotTip, "6c-update-info"), Tuple.Create(shotExtTip, "6d-extension-info") }) { var tt = pair.Item1; var tip = new Border { Background = C("#2b2e35"), BorderBrush = Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 10, 12, 10) };
+          if (tt.Parent is ToolTip) ((ToolTip)tt.Parent).Content = null; tip.Child = tt; tip.Measure(new Size(400, 1000)); tip.Arrange(new Rect(tip.DesiredSize)); tip.UpdateLayout();
+          var b = new RenderTargetBitmap((int)(tip.ActualWidth * 1.5), (int)(tip.ActualHeight * 1.5), 144, 144, PixelFormats.Pbgra32); b.Render(tip); var p = new PngBitmapEncoder(); p.Frames.Add(BitmapFrame.Create(b)); using (var s = File.Create(System.IO.Path.Combine(dir, pair.Item2 + ".png"))) p.Save(s); } HelperScreen(); snap("8-helper", 700); shotAccount = "Ari (@ari_plays)"; HelperScreen(); snap("9-helper-on", 700); shotAccount = null; Remove(); snap("7-remove", 500); Close();
     }
 }
 

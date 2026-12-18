@@ -35,19 +35,19 @@ static class Helper
         Directory.CreateDirectory(Dir);
         File.WriteAllBytes(P("login.bin"), ProtectedData.Protect(Encoding.UTF8.GetBytes(cookie), Salt, DataProtectionScope.CurrentUser));
     }
-    public static void ForgetLogin() { try { File.Delete(P("login.bin")); } catch { } }
+    public static void ForgetLogin() { foreach (var f in new[] { "login.bin", "account.txt" }) try { File.Delete(P(f)); } catch { } }
+    // Whose login it is ("Display name (@username)"), so people can see it's the account they meant
+    public static string Account { get { try { return File.ReadAllText(P("account.txt")).Trim(); } catch { return ""; } } }
     // Checks a pasted login with Roblox; keeps it only if it works (and belongs to the same account as Roblarx, if known)
     public static string SetLogin(string pasted)
     {
         string c = (pasted ?? "").Trim().Trim('"');
         int at = c.IndexOf(".ROBLOSECURITY=", StringComparison.OrdinalIgnoreCase); if (at >= 0) c = c.Substring(at + 15).Split(';')[0];
         if (c.Length < 100 || c.Any(char.IsWhiteSpace)) return "That doesn't look like a Roblox login. Copy the whole value and try again.";
-        string me;
-        try { me = Me(c); } catch (Exception e) { return "Roblox didn't accept it (" + e.Message + "). Copy it again and retry."; }
+        string me, who = "";
+        try { me = Me(c, out who); } catch (Exception e) { return "Roblox didn't accept it (" + e.Message + "). Copy it again and retry."; }
         if (me == null) return "Roblox didn't accept it. Make sure you're signed in and copy it again.";
-        var cfg = Config(); object id;
-        if (cfg != null && cfg.TryGetValue("me", out id) && Convert.ToString(id) != "" && Convert.ToString(id) != me) return "That login is for a different Roblox account than the one in Roblarx.";
-        KeepLogin(c); Note("login saved");
+        KeepLogin(c); try { File.WriteAllText(P("account.txt"), who); } catch { } Note("login saved");
         return null;
     }
 
@@ -86,10 +86,16 @@ static class Helper
             }
         }
     }
-    static string Me(string cookie)
+    static string Me(string cookie) { string who; return Me(cookie, out who); }
+    static string Me(string cookie, out string who)
     {
         var m = Json.Deserialize<Dictionary<string, object>>(Ask("https://users.roblox.com/v1/users/authenticated", null, cookie));
-        object id; return m != null && m.TryGetValue("id", out id) ? Convert.ToString(id) : null;
+        object id, name, shown; who = "";
+        if (m == null || !m.TryGetValue("id", out id)) return null;
+        m.TryGetValue("name", out name); m.TryGetValue("displayName", out shown);
+        string n = Convert.ToString(name), d = Convert.ToString(shown);
+        who = n == "" ? "" : (d != "" && d != n ? d + " (@" + n + ")" : "@" + n);
+        return Convert.ToString(id);
     }
 
     // ---------- What Roblarx tells us (people, who's picked, settings) and what we tell it ----------

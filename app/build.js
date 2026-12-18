@@ -1,7 +1,7 @@
-// Run: node build.js <owner/repo> <out.exe> - makes the Roblarx app with the C# compiler that comes with Windows.
+// Run: node build.js <owner/repo> <out.exe> [version] - makes the Roblarx app with the C# compiler that comes with Windows.
 const fs = require("fs"), path = require("path"), os = require("os"), { execFileSync } = require("child_process");
 const [repo, out] = process.argv.slice(2), icons = path.join(__dirname, "..", "..", "roblox-extension", "icons"), net = "C:/Windows/Microsoft.NET/Framework64/v4.0.30319";
-const key = JSON.parse(fs.readFileSync(path.join(icons, "..", "manifest.json"), "utf8")).key, version = fs.readFileSync(path.join(__dirname, "version.txt"), "utf8").trim();
+const key = JSON.parse(fs.readFileSync(path.join(icons, "..", "manifest.json"), "utf8")).key, version = process.argv[4] || fs.readFileSync(path.join(__dirname, "version.txt"), "utf8").trim(); // a 3rd word: another version (tests only)
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roblarx-build-"));
 // The icon: our sticker R in every size
 const pics = [16, 32, 48, 128, 256].map(n => ({ n, data: fs.readFileSync(n === 256 ? path.join(__dirname, "icon256.png") : path.join(icons, `icon${n}.png`)) }));
