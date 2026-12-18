@@ -1,27 +1,25 @@
 <p align="center"><img src="extension/icons/icon128.png" width="96" alt="Roblarx"></p>
 <h1 align="center">Roblarx</h1>
-<p align="center"><b>See what your friends are really up to on Roblox. Hop in with one click.</b></p>
+<p align="center"><b>The Roblox website, but better.</b><br>Your colors, your layout, and an easier way to play with friends.</p>
 <p align="center">Free browser extension · Version 0.11.20 · <a href="#-get-it">Get it</a></p>
-
-## 👀 Your friends
-- **Hover a friend** to see their game, how long they've been on, and who's with them. One click joins.
-- **Actually playing, or just AFK?** Roblox won't tell you. We do: "Sub-place: AFK World".
-- **Offline?** See what they last played, with who, and when.
-- **Your order.** Drag, pin and search your whole friends list.
-
-## 🔔 Never miss them
-- **Put the bell on someone** and you'll know when they get on or join a game. No spam.
-- **Activity log:** who played what, when, and with who.
 
 ## 🎨 Make it yours
 - **8 themes**, or build your own. They color the whole site.
 - **Move or hide** sections of your home page.
 - **Bye, ads.** The big banner and sponsored games are gone.
 
+## 🎮 Play together
+- **Jump in faster.** Hover a friend to see the game they're in, and join with one click.
+- **Know before you hop in.** It tells you if they're in a lobby or an AFK world, so you don't join an empty chat.
+- **Get a heads-up** when a friend you picked gets on. No spam.
+- **Your friends list, your way.** Drag, pin and search it.
+- **Catch up later.** A short activity log, handy for finding your next game to play together.
+
 Not feeling a feature? Everything has an off switch.
 
 ## 🔒 Your stuff stays yours
-- It only looks things up. It never joins, sends or buys anything on its own.
+- It only shows what Roblox already lets you see, and respects everyone's privacy settings.
+- It never joins, sends or buys anything on its own.
 - The extension never asks for your password or login.
 - Your data stays on your PC, for your eyes only. It's deleted after 3 days unless you pick another number, or turn the log off.
 - It's all open source: [extension](extension) · [Windows app](app)
