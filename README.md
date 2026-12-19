@@ -1,6 +1,6 @@
 <p align="center"><img src="extension/icons/icon128.png" width="96" alt="Roblarx"></p>
 <h1 align="center">Roblarx</h1>
-<p align="center"><b>The Roblox website, but better.</b><br>Your colors, your layout, and an easier way to play with friends.</p>
+<p align="center"><b>The Roblox website, but better.</b><br>Your colors, your layout, QOL, your choice.</p>
 <p align="center">Browser extension · Windows only · Version 0.11.29 · <a href="#-get-it">Get it</a></p>
 
 ## 🎨 Make it yours
@@ -21,7 +21,6 @@ Not feeling a feature? Everything has an off switch.
 ## 🔒 Your stuff stays yours
 - It only shows things that are already on Roblox.
 - It never joins, sends or buys anything on its own.
-- The extension never asks for your password or login.
 - Your stats stay on your PC, for your eyes only. They're deleted after 3 days unless you pick another number, or turn the log off.
 - It's all open source: [extension](extension) · [Windows app](app)
 
@@ -41,7 +40,7 @@ on a PC that already has a virus, though.
 
 1. Download **[Roblarx.exe](../../releases/latest/download/Roblarx.exe)** and open it.
 2. Click **Install** and follow the 3 short steps.
-3. Open Roblox and hover a friend. That's it.
+3. Open Roblox, and enjoy! Click the extension to view settings and features.
 
 > [!TIP]
 > Windows doesn't know the app yet? Click **More info**, then **Run anyway**. Keep **Developer mode** on in your browser, or it turns Roblarx off.
