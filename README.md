@@ -1,7 +1,7 @@
 <p align="center"><img src="extension/icons/icon128.png" width="96" alt="Roblarx"></p>
 <h1 align="center">Roblarx</h1>
 <p align="center"><b>The Roblox website, but better.</b><br>Your colors, your layout, and an easier way to play with friends.</p>
-<p align="center">Browser extension · Version 0.11.22 · <a href="#-get-it">Get it</a></p>
+<p align="center">Browser extension · Version 0.11.23 · <a href="#-get-it">Get it</a></p>
 
 ## 🎨 Make it yours
 - **8 themes**, or build your own. They color the whole site.
@@ -22,7 +22,7 @@ Not feeling a feature? Everything has an off switch.
 - It only shows things that are already on Roblox.
 - It never joins, sends or buys anything on its own.
 - The extension never asks for your password or login.
-- Your data stays on your PC, for your eyes only. It's deleted after 3 days unless you pick another number, or turn the log off.
+- Your stats stay on your PC, for your eyes only. They're deleted after 3 days unless you pick another number, or turn the log off.
 - It's all open source: [extension](extension) · [Windows app](app)
 
 ## 🌙 The helper (totally optional)

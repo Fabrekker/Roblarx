@@ -165,7 +165,7 @@
                 const fold = tucked.length ? el("details", { class: "fold", open: !!ui.helperOpen }, el("summary", {}, el("span", { class: "fold-title" }, el("span", { text: "Helper program (optional)" }), el("small", { text: "For stats with the browser closed" }))), card(...await Promise.all(tucked.map(helperRow)))) : null;
                 if (fold) fold.addEventListener("toggle", () => { ui.helperOpen = fold.open; store.set("ui", { ...ui, tab }); }); // open or closed: remembered
                 const folded = fold ? [fold] : [];
-                const parts = tab === "look" ? lookPart() : [card(...mine.filter(t => !tucked.includes(t)).map(t => toolRow(t, draw))), ...folded, ...(tab === "settings" ? [el("h2", { class: "section", text: "Your data" }), ...await dataPart()] : [])];
+                const parts = tab === "look" ? lookPart() : [card(...mine.filter(t => !tucked.includes(t)).map(t => toolRow(t, draw))), ...folded, ...(tab === "settings" ? [el("h2", { class: "section", text: "Backup" }), ...await dataPart()] : [])];
                 if (!find.value.trim()) body.replaceChildren(...parts);
                 return;
             }
@@ -178,7 +178,14 @@
     }
 
     async function toolPage(t) {
-        return [subTop(t.label, t.toggle ? toggle(t.group, t.toggle, t.label) : null), (t.settings || []).some(s => !s.own) ? card(...t.settings.filter(s => !s.own).map(s => settingRow(t.group, s))) : null, ...(t.extra === "order" ? await orderPart() : t.extra === "alertPeople" ? await alertPeoplePart() : t.extra === "activity" ? await activityPart() : [])];
+        return [subTop(t.label, t.toggle ? toggle(t.group, t.toggle, t.label) : null), (t.settings || []).some(s => !s.own) ? card(...t.settings.filter(s => !s.own).map(s => settingRow(t.group, s))) : null, ...(t.extra === "order" ? await orderPart() : t.extra === "alertPeople" ? await alertPeoplePart() : t.extra === "activity" ? await activityPart() : t.extra === "notes" ? await notesPart() : [])];
+    }
+
+    // Patch notes: core/patch-notes.json, the same list the launcher shows. Newest first, the last 4
+    async function notesPart() {
+        const list = await (await fetch("../core/patch-notes.json")).json(), day = d => new Date(`${d}T12:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+        return list.slice(0, 4).map(n => card(el("div", { class: "note" }, el("div", { class: "notehead" }, el("b", { text: n.v }), el("small", { text: [n.app ? `Launcher ${n.app}` : "", day(n.date)].filter(Boolean).join(" · ") })),
+            el("ul", {}, ...n.added.map(t => el("li", { text: t })), ...n.fixed.map(t => el("li", {}, el("b", { text: "Fixed: " }), t))))));
     }
 
     // A game's details from Roblox (picture, creator, playing, likes): public lookups only, cached while the popup is open
@@ -208,9 +215,9 @@
         const take = rows => { sorted = L.withoutAfk(rows).slice().sort((a, b) => b.t - a.t); nextAt = new Map(); const later = {}; for (const e of sorted) { nextAt.set(e, later[e.id] || 0); later[e.id] = e.t; } }; // when each entry's person did their next thing
         take(all);
         let playing = (id && (await store.get(`play:${id}`))) || {};
-        // AFK Tracker: who's AFK right now, with a clock that runs. Follows Bell / Everyone; gone when nobody is
-        const afkList = el("div", { class: "afklist" }), tracker = card(el("h2", { class: "lab" }, "AFK Tracker"), afkList);
-        const drawAfk = () => { const now = Date.now(), who = L.afkNow(playing, everyone ? [...names.keys()] : [...belled], now); tracker.hidden = !who.length; list.classList.toggle("is-shorter", !!who.length); afkList.replaceChildren(...who.map(a => el("div", { class: "afkrow" }, el("b", { text: names.get(a.id) || "Someone" }), el("span", { text: a.game }), el("time", { "data-t": a.t, "data-exact": a.exact ? "1" : "", title: a.exact ? "AFK since " + clock.format(new Date(a.t)) : "AFK since before Roblarx noticed, so at least this long", text: L.ticking(now - a.t, a.exact) })))); };
+        // AFKers: who's AFK right now, with a clock that runs. Follows Bell / Everyone; gone when nobody is
+        const afkList = el("div", { class: "afklist" }), tracker = card(el("h2", { class: "lab" }, "AFKers"), afkList);
+        const drawAfk = () => { const now = Date.now(), who = L.afkNow(playing, everyone ? [...names.keys()] : [...belled], now); tracker.hidden = !who.length; list.classList.toggle("is-shorter", !!who.length); afkList.replaceChildren(...who.map(a => el("div", { class: "afkrow" }, el("b", { text: names.get(a.id) || "Someone" }), el("span", { text: a.game }), el("time", { "data-t": a.t, "data-exact": a.exact ? "1" : "", title: a.exact ? "AFK since " + clock.format(new Date(a.t)) : "AFK for at least this long", text: L.ticking(now - a.t, a.exact) })))); };
         const beat = setInterval(() => { if (!list.isConnected && started) return clearInterval(beat); started = started || list.isConnected; for (const t of afkList.querySelectorAll("time")) t.textContent = L.ticking(Date.now() - t.dataset.t, t.dataset.exact); }, 1000); let started = false;
         const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }), weekday = new Intl.DateTimeFormat("en-US", { weekday: "long" }), monthDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
         const list = el("div", { class: "actlist" }), tip = el("div", { class: "acttip", role: "tooltip", hidden: true }), STEP = 60;
@@ -269,9 +276,9 @@
         list.addEventListener("focusin", ev => { const g = ev.target.closest(".actgame"); if (g) show(g); });
         list.addEventListener("focusout", shut); list.addEventListener("mouseleave", shut);
         list.addEventListener("scroll", () => { shut(); if (made < items.length && list.scrollTop + list.clientHeight > list.scrollHeight - 300) more(); }, { passive: true });
-        // "Delete data after N days", the same setting as in the helper
+        // "Delete stats after N days", the same setting as in the helper
         const note = el("small", { text: "0 = indefinite" });
-        const keep = el("label", { class: "actdays" }, "Delete data after", el("span", { class: "numbox" }, el("input", { type: "number", min: 0, max: 3650, value: settings.general.keepDays ?? 3, "aria-label": "Delete data after this many days (0 = indefinite)", onchange: async e => {
+        const keep = el("label", { class: "actdays" }, "Delete stats after", el("span", { class: "numbox" }, el("input", { type: "number", min: 0, max: 3650, value: settings.general.keepDays ?? 3, "aria-label": "Delete stats after this many days (0 = indefinite)", onchange: async e => {
             const days = Math.max(0, Math.min(3650, Math.round(Number(e.target.value) || 0))); e.target.value = days; settings.general.keepDays = days; save(); fill(); saidSaved(note, savedDays(days));
             if (id && days) { const cut = Date.now() - days * 86_400_000, now = (await store.get(`activity:${id}`)) || []; if (now.some(x => x.t < cut)) await store.set(`activity:${id}`, now.filter(x => x.t >= cut)); }
         } }), el("span", { text: "days" })), note);
@@ -392,14 +399,15 @@
     // ---------- Notifications: the people you picked ----------
     async function alertPeoplePart() {
         if (!me) return [card(el("p", { class: "empty", text: "Open roblox.com while signed in, then come back here." }))];
-        // A real test: looks up one of your bell people right now and shows it as a notification
+        // A real notification with a made-up friend, so you can see if they come through
         const said = el("small", { class: "testsaid" });
         const testBtn = el("button", { class: "btn small", type: "button", text: "Send test notification", onclick: async () => {
             said.textContent = "Checking with Roblox..."; said.className = "testsaid";
             const r = await chrome.runtime.sendMessage({ type: "testAlert" }).catch(() => null);
             said.textContent = r ? (r.ok ? `Sent: ${r.title.replace(/^Test: /, "")}` : r.why) : "Couldn't send it. Try again in a moment."; said.className = `testsaid ${r && r.ok ? "is-ok" : "is-bad"}`;
+            if (r && r.ok) { const now = said.textContent; setTimeout(() => { if (said.textContent === now) said.textContent = ""; }, 5000); } // it worked: goes away by itself
         } });
-        const testRow = card(el("div", { class: "set" }, el("label", { class: "name" }, "Test it", el("small", { text: "A real check on one of your bell people, shown as a notification" })), testBtn), said);
+        const testRow = card(el("div", { class: "set" }, el("label", { class: "name" }, "Test it", el("small", { text: "Shows a sample notification" })), testBtn), said);
         // Who shows the Windows notifications: your browser (normal), or always the helper. The same switch as in the helper menu
         const h = (await store.get("helper")) || {}, hint = el("small", { text: h.present ? "Off = your browser sends them while it's open. On = always the helper" : "Needs the Helper (Settings > Helper program). Without it your browser sends them" });
         const box = el("input", { type: "checkbox", class: "switch", checked: !!(h.present && h.notifies), disabled: !h.present, "aria-label": "Let the helper send Windows notifications", onchange: async () => {
@@ -417,11 +425,11 @@
         const who = f => [f.displayName || f.name, f.name && f.name !== f.displayName ? el("small", { text: `@${f.name}` }) : null];
         const face = f => heads[f.id] ? el("img", { src: heads[f.id], alt: "" }) : el("span", { class: "blank", text: (f.displayName || f.name || "?").slice(0, 1).toUpperCase() });
         const list = el("div"), results = el("div");
-        const add = el("input", { class: "find add", type: "search", placeholder: "Add someone", "aria-label": "Add someone to get notified about" });
+        const add = el("input", { class: "find add", type: "search", placeholder: "Add someone", "aria-label": "Add a friend" });
         const set = p => { picked = p; store.set(key, p); draw(); };
         const draw = () => {
             list.replaceChildren(...(picked.length ? picked.map(id => { const f = byId.get(id) || { id, displayName: `User ${id}` };
-                return el("div", { class: "person" }, face(f), el("span", { class: "name" }, who(f)), el("button", { class: "drop", type: "button", title: "Remove", "aria-label": `Stop notifications about ${f.displayName || f.name}`, text: "×", onclick: () => set(picked.filter(x => x !== id)) })); })
+                return el("div", { class: "person" }, face(f), el("span", { class: "name" }, who(f)), el("button", { class: "drop", type: "button", title: "Remove", "aria-label": `Notifications off for ${f.displayName || f.name}`, text: "×", onclick: () => set(picked.filter(x => x !== id)) })); })
                 : [el("p", { class: "empty", text: "Nobody yet. Add people below." })]));
             const q = add.value.trim();
             results.replaceChildren(...(!q ? [] : (L.findPeople(cache.list, q).slice(0, 8).map(f => { const on = picked.includes(f.id);

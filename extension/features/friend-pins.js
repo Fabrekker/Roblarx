@@ -395,7 +395,7 @@
                     }),
                     bells ? el("button", {
                         class: `roblarx-pinbtn is-icon roblarx-bell ${belled ? "is-on" : ""}`, type: "button", title: belled ? "Notifications on (click to stop)" : "Notify me when they get on",
-                        "aria-label": `${belled ? "Stop notifications about" : "Get notifications about"} ${name}`,
+                        "aria-label": `${belled ? "Notifications off for" : "Notifications on for"} ${name}`,
                         onclick: ev => { ev.preventDefault(); ev.stopPropagation(); toggleBell(f.id); },
                     }) : null,
                 ].filter(Boolean));

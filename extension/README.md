@@ -14,7 +14,7 @@ Never published to a store; you load it yourself. 100% our own code.
 - **Connections page:** Pin buttons on each card, and a search box to pin anyone.
 
 ## Play time
-Roblox never says when someone started playing, so `background.js` keeps watch every 2 minutes while the browser is open, also
+Roblox never says when someone started playing, so `background.js` refreshes statuses every 2 minutes while the browser is open, also
 without a Roblox tab (open tabs pass on what they see live). It shows whole hours ("about 3 h"), or minutes under an hour
 when it saw them start. Missed the start? The last time they were seen off that game, and the newest badge they earned in it (looked up
 once, when you hover them), narrow it down: "about 3 h" or "between 3 and 8 h". No clue: "at least 2 h", or nothing in the first hour.

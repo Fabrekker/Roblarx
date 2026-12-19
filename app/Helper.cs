@@ -66,20 +66,10 @@ static class Helper
     public static string[] TestLookup()
     {
         var cookie = Login(); if (cookie == null) return new[] { "", "Not logged in", "Log in first, then try again." };
-        var cfg = Config(); var picked = cfg == null ? new List<string>() : Ids(cfg, "picked"); if (picked.Count == 0 && cfg != null) picked = Ids(cfg, "friends");
-        if (picked.Count == 0) return new[] { "", "No one to check yet", "Open Roblarx in your browser once so the helper gets your friends list." };
-        string id = picked[0], name = id; object names; if (cfg.TryGetValue("names", out names) && names is Dictionary<string, object> && ((Dictionary<string, object>)names).ContainsKey(id)) name = Convert.ToString(((Dictionary<string, object>)names)[id]);
-        string text;
-        try { text = Ask("https://presence.roblox.com/v1/presence/users", "{\"userIds\":[" + id + "]}", cookie); }
-        catch (Exception e) { return new[] { id, "Test failed", "Roblox didn't answer: " + e.Message }; }
-        var m = Json.Deserialize<Dictionary<string, object>>(text); object list; var p = m != null && m.TryGetValue("userPresences", out list) ? ((System.Collections.ArrayList)list).Cast<Dictionary<string, object>>().FirstOrDefault() : null;
-        if (p == null) return new[] { id, "Test failed", "Roblox gave an odd answer." };
-        int kind = Convert.ToInt32(p["userPresenceType"]); object where; string place = p.TryGetValue("lastLocation", out where) ? Convert.ToString(where) : "";
-        string what = kind == 2 ? "is in " + (place == "" ? "a game" : place) : kind == 1 ? "is online" : kind == 3 ? "is in Roblox Studio" : "is offline";
+        try { Ask("https://presence.roblox.com/v1/presence/users", "{\"userIds\":[1]}", cookie); } // does Roblox answer with this login?
+        catch (Exception e) { return new[] { "", "Test failed", "Roblox didn't answer: " + e.Message }; }
         Note("test notification: worked");
-        Func<string, string> f = k => { object v; return p.TryGetValue(k, out v) && v != null ? Convert.ToString(v) : ""; };
-        string sub = kind == 2 ? SubPlace(f("universeId"), f("placeId"), f("rootPlaceId")) : "";
-        return new[] { id, "Test: " + name + " " + what, "It's getting real info", sub == "" ? "" : "Sub-place: " + sub };
+        return new[] { "0", "Test: Ari joined Tycoon Life", "Notifications work" }; // a made-up friend: works with nobody on the bell too
     }
     // A game's picture + short summary for the Activity hover (public lookups only, remembered while the app is open)
     // Roblox's status only names the main game, but also which of the game's places someone is in. Not the main place = a
@@ -219,7 +209,7 @@ static class Helper
         object v; return cfg != null && cfg.TryGetValue(key, out v) && v is System.Collections.IEnumerable ? ((System.Collections.IEnumerable)v).Cast<object>().Select(Convert.ToString).Where(x => Regex.IsMatch(x, @"^\d+$")).ToList() : new List<string>();
     }
     static bool On(Dictionary<string, object> cfg, string key, bool otherwise) { object v; return cfg != null && cfg.TryGetValue(key, out v) && v is bool ? (bool)v : otherwise; }
-    // ---------- Activity (helper menu, right side): what people did, kept as long as "Delete data after" says ----------
+    // ---------- Activity (helper menu, right side): what people did, kept as long as "Delete stats after" says ----------
     static void Remember(List<Dictionary<string, object>> changes, Dictionary<string, object> cfg, Dictionary<string, string> before, List<string[]> news)
     {
         try
@@ -308,7 +298,7 @@ static class Helper
             bool mine = false; try { try { mine = m.WaitOne(5000); } catch (AbandonedMutexException) { mine = true; } go(); } finally { if (mine) m.ReleaseMutex(); }
         }
     }
-    // "Delete data after N days" (0 = indefinite, with a size cap so it can never fill the disk). You can set it here or in
+    // "Delete stats after N days" (0 = indefinite, with a size cap so it can never fill the disk). You can set it here or in
     // Roblarx: a change made here waits in "keepDaysNew" until Roblarx has taken it over
     public static int KeepDays
     {
@@ -319,7 +309,7 @@ static class Helper
     {
         try
         {
-            PruneOnly(); if (Directory.Exists(P("logs"))) WriteLogs(); // the readable copies follow the same "Delete data after"
+            PruneOnly(); if (Directory.Exists(P("logs"))) WriteLogs(); // the readable copies follow the same "Delete stats after"
         }
         catch { }
     }
@@ -523,7 +513,7 @@ static class Helper
     static readonly Dictionary<string, string> leftGame = new Dictionary<string, string>(), leftAfk = new Dictionary<string, string>(), subNow = new Dictionary<string, string>(); // id -> "universe|when they left it|its sub-place", the same for AFK worlds only, id -> the sub-place they're in
     static bool IsAfk(string sub) { return Regex.IsMatch(sub, "(^|[^a-z])afk", RegexOptions.IgnoreCase); } // AFK worlds make people rejoin again and again
     static readonly Dictionary<string, long> offAt = new Dictionary<string, long>();
-    // AFK Tracker: since when someone is AFK, through every rejoin ("when|seen starting?|game"). Shared with Roblarx both ways
+    // AFKers: since when someone is AFK, through every rejoin ("when|seen starting?|game"). Shared with Roblarx both ways
     static readonly Dictionary<string, string> afkOn = new Dictionary<string, string>();
     static bool StillAfk(string id)
     {
@@ -577,7 +567,11 @@ static class Helper
                 Func<string, string> f = k => { object v; return p.TryGetValue(k, out v) && v != null ? Convert.ToString(v) : ""; };
                 string id = f("userId"), now = f("userPresenceType") + "|" + f("universeId") + "|" + f("gameId"), was; long prev;
                 seenAt.TryGetValue(id, out prev); seenAt[id] = Now();
-                if (last.TryGetValue(id, out was) && was == now) continue;
+                if (last.TryGetValue(id, out was) && was == now)
+                {
+                    if (!afkOn.ContainsKey(id) && StillAfk(id)) afkOn[id] = (prev > 0 ? prev : Now()) + "|0|" + f("lastLocation"); // AFK since before an update that brought this list: at least since then
+                    continue;
+                }
                 last[id] = now;
                 string type = f("userPresenceType"), uni = f("universeId"), named = type == "2" ? SubPlace(uni, f("placeId"), f("rootPlaceId")) : "", left, wasSub; long off;
                 string sub = named == "" && type == "2" && IsAfk(f("lastLocation")) ? "AFK" : named; // a game that's called AFK counts as an AFK world

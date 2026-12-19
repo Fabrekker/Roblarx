@@ -56,22 +56,22 @@
                     { key: "resetLayout", type: "action", label: "Reset Home layout", hint: "Roblox's own order again, nothing hidden", button: "Reset", done: "Reset ✓", store: { "layout:home": { order: [], hidden: [] } } }],
                 info: ["How: click \"Customize layout\" next to Search connections on Home. Drag a section by its handle or use the arrows, Hide what you don't want, then Done.","Saved: Home opens your way every time.","Reset: \"Reset Home layout\" brings back Roblox's order."] },
             { id: "card", tab: "home", label: "Game card", hint: "See a friend's game and join", group: "friendPins", toggle: "gameCard", default: true, needs: "row",
-                settings: [{ key: "background", type: "toggle", label: "Keep track in the background", hint: "Right play times without a Roblox tab, while your browser is open", default: true }] },
+                settings: [{ key: "background", type: "toggle", label: "Play times in the background", hint: "Right play times without a Roblox tab, while your browser is open", default: true }] },
             {
                 id: "cards", tab: "website", label: "Live status on Connections", hint: "Who's on and what they play, updated live",
                 group: "friendPins", toggle: "liveCards", default: true,
                 settings: [{ key: "cardRings", type: "toggle", label: "Status circles around pictures", hint: "In your own colors (pick them in Look)", default: true },
-                    { key: "cardBells", type: "toggle", label: "Notification bells", hint: "The bell on each card, to get notified about that person", default: true }],
+                    { key: "cardBells", type: "toggle", label: "Notification bells", hint: "The bell on each card, for when they get on", default: true }],
             },
             { id: "ads", tab: "website", label: "Hide ads", hint: "The big banner on Home, sponsored games and other ad spots", group: "general", toggle: "noAds", default: true,
                 settings: [{ key: "keepSponsored", type: "toggle", label: "Keep sponsored games", hint: "Small sponsored game tiles stay; the big banner and other ads still go", default: false }],
                 info: ["Hides: the Home banner, the side-menu promo and sponsored games (\"Ad\" / \"Sponsored\") on Home and in search.","Keep the small ones: turn on \"Keep sponsored games\".","Safe: it only hides them on your screen. Nothing is sent to Roblox."] },
-            { id: "activity", tab: "website", label: "Activity log", hint: "What your friends did, and how long it's kept", group: "general", toggle: "activityLog", default: true, extra: "activity",
-                settings: [{ own: true, key: "keepDays", type: "number", label: "Delete data after", unit: "days", hint: "0 = indefinite (never deleted)", default: 3, min: 0, max: 3650 }], // own: the page draws this one itself, next to the list
+            { id: "activity", tab: "website", label: "Activity log", hint: "What your friends have been playing, and how long it's kept", group: "general", toggle: "activityLog", default: true, extra: "activity",
+                settings: [{ own: true, key: "keepDays", type: "number", label: "Delete stats after", unit: "days", hint: "0 = indefinite (never deleted)", default: 3, min: 0, max: 3650 }], // own: the page draws this one itself, next to the list
                 info: ["What: friends' past play sessions (for stats and offline details) and the Activity log. The helper follows the same number.", "Not touched: your settings, pins, colors and layout are never deleted by this.", "0 = indefinite: kept until you change this (browsers still limit how much an extension can store, so there is a very high safety cap).", "Kept: on your PC only, in your browser's storage. Never uploaded."] },
             { id: "site", tab: "website", label: "Theme the whole website", hint: "Your theme colors Roblox too (pick one in Look)", group: "general", toggle: "site", default: true },
             {
-                id: "alerts", tab: "settings", label: "Notifications", hint: "When people you pick join a game or get on",
+                id: "alerts", tab: "settings", label: "Notifications", hint: "When friends you pick get on or join a game",
                 info: ["Speed: live while a Roblox tab is open, otherwise about every 5 seconds.","Browser closed: turn on \"Keep running when your browser is closed\" or use the Helper.","Windows notifications: on by default, also while you're on Roblox (the helper sends them when the browser is closed). \"Catch me up\" is an extra."],
                 group: "alerts", toggle: "enabled", default: true,
                 settings: [
@@ -88,6 +88,9 @@
                 id: "tray", tab: "settings", label: "Keep running when your browser is closed", hint: "Notifications keep coming, like Steam",
                 info: ["What: closing your browser's windows leaves it running quietly in the system tray, so notifications keep coming.","Cost: a little memory, almost no CPU. Quit fully: right-click your browser's icon in the system tray > Exit.","Also needed: your browser's Settings > System > \"Continue running background apps\".","Less memory: use the Helper instead (needs your login)."],
                 group: "general", toggle: "tray", default: false, permission: "background",
+            },
+            {
+                id: "notes", tab: "settings", label: "Patch notes", hint: "What's new in Roblarx", group: "general", extra: "notes",
             },
             {
                 id: "helper", tab: "settings", label: "Helper program (optional)", hint: "Stats + notifications with the browser closed, using far less memory",

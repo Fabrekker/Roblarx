@@ -1,7 +1,7 @@
 // Roblarx in the background (works without a Roblox tab, as long as the browser is open).
 // 1. Self-update: Roblarx is loaded straight from its folder, so once a minute this checks whether the folder's version
 //    number changed and reloads the extension. Reloading keeps all saved data; only removing the extension clears it.
-// 2. Keeping watch: every 2 minutes it looks up who's playing what (every minute for the people picked for notifications), so play time is right and statuses are already there
+// 2. Play times: every 2 minutes it refreshes who's playing what (every minute for the people picked for notifications), so play time is right and statuses are already there
 //    when you open Roblox. Lookups only, about 1 small request per 50 connections each time.
 importScripts("core/logic.js", "core/schema.js", "core/net.js");
 const L = globalThis.RoblarxLogic, Net = globalThis.RoblarxNet;
@@ -56,7 +56,7 @@ async function checkUpdate() {
 let line = Promise.resolve(), savedAt = 0;
 const memory = {}; // what's newer than the last save
 // Activity log (Website > Activity log): kept 3 days in this browser unless you pick another number
-// "Delete data after N days" (Settings): 0 = forever (with a high safety cap, Brave limits extension storage)
+// "Delete stats after N days" (Settings): 0 = forever (with a high safety cap, Brave limits extension storage)
 // The default went from 7 to 3 days: anyone who already used Roblarx keeps 7 (written down as their own choice, once)
 const settled = (async () => {
     if (await get("defaultsKept")) return;
@@ -68,7 +68,7 @@ async function keepDays() { await settled; const k = Number((((await get("settin
 const logsEveryone = async () => ((await get("ui")) || {}).activityEveryone === true || ((await get("helper")) || {}).everyone === true;
 const logOn = async () => (((await get("settings")) || {}).general || {}).activityLog !== false; // "Activity log" off: nothing is written down, and the log isn't even loaded
 let loggedAt = 0; // when something was last written down (0 = not known yet, the background just started)
-// "Delete data after" also works while nothing new is written down; looked at once an hour
+// "Delete stats after" also works while nothing new is written down; looked at once an hour
 let tidiedAt = 0;
 async function tidyLog(me) {
     if (Date.now() - tidiedAt < 3_600_000) return; tidiedAt = Date.now();
@@ -218,7 +218,7 @@ async function desktop(n, a, f, own = true) { // compact: their picture, "Ari jo
         type: "basic", iconUrl: icon, priority: 0,
         title: a.text || L.alertText(n, a.name, a.withName),
         message: `${L.subText(a) ? `${L.subText(a)}\n` : ""}${f.name ? `@${f.name} · ` : ""}${at}`,
-        contextMessage: "Roblarx · click to see their profile",
+        contextMessage: "Roblarx · click to open their profile",
     });
 }
 if (chrome.notifications) chrome.notifications.onClicked.addListener(id => {
@@ -242,7 +242,7 @@ async function helperSync(inLine) { // inLine = called from the play-time line i
     const play = memory[`play:${me.id}`] || (await get(`play:${me.id}`)) || {}, code = { game: 2, online: 1, studio: 3, offline: 0 };
     const now = Object.fromEntries(Object.entries(play).filter(([, r]) => r && r.v).map(([id, r]) => [id, `${code[r.v] ?? 0}|${r.v === "game" ? r.k || "" : ""}|${r.v === "game" ? r.g || "" : ""}`]));
     const subs = Object.fromEntries(Object.entries(play).filter(([, r]) => r && r.v === "game" && r.pp).map(([id, r]) => [id, r.sub || (L.isAfk(r.n) ? "AFK" : "")])); // which place of the game they're in ("" = the main one)
-    const afk = Object.fromEntries(L.afkNow(play, Object.keys(play), Date.now()).map(a => [a.id, [a.t, a.exact ? 1 : 0, a.game]])); // since when they're AFK, for the helper's AFK Tracker
+    const afk = Object.fromEntries(L.afkNow(play, Object.keys(play), Date.now()).map(a => [a.id, [a.t, a.exact ? 1 : 0, a.game]])); // since when they're AFK, for the helper's AFKers
     const config = { now, subs, afk, everyone: ((await get("ui")) || {}).activityEveryone === true, keepDays: await keepDays(), me: String(me.id), friends: cache.list.map(f => String(f.id)), names: Object.fromEntries(cache.list.map(f => [String(f.id), f.displayName || f.name || ""])), picked,
         game: al.game !== false, online: al.online !== false, subplaces: al.subplaces === true, notify: al.enabled !== false && al.windows !== false, at: Date.now() };
     // What Roblarx saw since last time goes along, so the helper's Activity list has no gaps while the browser is open
@@ -257,7 +257,7 @@ async function helperSync(inLine) { // inLine = called from the play-time line i
     if (!fresh.length || r.took) { if (!loggedAt) loggedAt = 1; sentAt = startedAt; }
     if (fresh.length && r.took) await chrome.storage.local.set({ [sentKey]: fresh.reduce((t, e) => Math.max(t, e.u || e.t), sent) });
     if (undo.length && r.took !== undefined) await chrome.storage.local.set({ [undoKey]: ((await get(undoKey)) || []).filter(u => !undo.some(x => x.id === u.id && x.t === u.t)) });
-    if (r.keepDays >= 0) { const now = (await get("settings")) || {}; if (((now.general || {}).keepDays ?? 3) !== r.keepDays) await chrome.storage.local.set({ settings: { ...now, general: { ...now.general, keepDays: r.keepDays } } }); } // "Delete data after" was changed in the launcher
+    if (r.keepDays >= 0) { const now = (await get("settings")) || {}; if (((now.general || {}).keepDays ?? 3) !== r.keepDays) await chrome.storage.local.set({ settings: { ...now, general: { ...now.general, keepDays: r.keepDays } } }); } // "Delete stats after" was changed in the launcher
     // One after the other with Roblarx's own checks, so neither ever overwrites what the other just found
     const takeIn = async () => {
         const key = `play:${me.id}`, cur = memory[key] || (await get(key)) || {};
@@ -328,18 +328,14 @@ async function watchPicked() { // true = keep going
 chrome.alarms.onAlarm.addListener(a => { if (a.name === UPDATE) { checkUpdate(); fastLoop(); helperSync(); } else if (a.name === WATCH) return watch(); });
 chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && Object.keys(c).some(k => /^alerts:|^settings$/.test(k))) fastLoop(); }); // picked someone: start right away
 fastLoop();
-// "Send test notification" (Settings > Notifications): one real lookup of one of your bell people, shown as a real notification
+// "Send test notification" (Settings > Notifications): a real notification with a made-up friend
 chrome.runtime.onMessage.addListener((m, from, answer) => {
     if (from.id !== chrome.runtime.id || !m || m.type !== "testAlert") return;
     (async () => {
         const me = await get("me"); if (!me) return answer({ ok: false, why: "Open roblox.com while signed in first." });
-        const watch = (await get(`alerts:${me.id}`)) || [], cache = (await get(`friends:${me.id}`)) || { list: [] };
-        const id = String(watch[0] || ""); if (!id) return answer({ ok: false, why: "Put the bell on someone first, then try again." });
-        const p = ((await Net.presence([id])) || {})[id] || {}, f = cache.list.find(x => String(x.id) === id) || {}, name = f.displayName || f.name || "Someone";
-        await nameSubPlaces({ x: p }).catch(() => { }); const place = L.inSubPlace(p) ? `${L.subText({ sub: p.sub || L.NO_NAME })}\n` : "";
-        const k = p.userPresenceType, what = k === 2 ? `is in ${p.lastLocation || "a game"}` : k === 1 ? "is online" : k === 3 ? "is in Roblox Studio" : "is offline";
-        const title = `Test: ${name} ${what}`;
-        if (!(await viaHelper(id, title, place.trim(), "It's getting real info")) && chrome.notifications) chrome.notifications.create(`roblarx:test:${Date.now()}`, { type: "basic", iconUrl: (await picture((cache.heads || {})[id])) || "icons/icon128.png", priority: 0, title, message: `${place}Roblarx · it's getting real info` });
+        await Net.presence(["1"]); // does Roblox answer?
+        const title = "Test: Ari joined Tycoon Life"; // a made-up friend: works with nobody on the bell too
+        if (!(await viaHelper("0", title, "", "Notifications work")) && chrome.notifications) chrome.notifications.create(`roblarx:test:${Date.now()}`, { type: "basic", iconUrl: "icons/icon128.png", priority: 0, title, message: "Roblarx · Notifications work" });
         answer({ ok: true, title });
     })().catch(e => answer({ ok: false, why: `Couldn't reach Roblox (${e.message})` }));
     return true;

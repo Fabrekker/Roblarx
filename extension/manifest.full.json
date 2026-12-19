@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "Roblarx",
-    "version": "0.11.22",
+    "version": "0.11.23",
     "description": "Your own quality-of-life tools for the Roblox website.",
     "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsGObsJjT0S5rJLPYkhzGlK9twp3o5ub+TmVf4zZQ6VrJPX/umPJTbKKZztZhKksebOS4ruZozu/i5YDH042KGM8rOm5/fZ8/GBCh18x/HEFHXHYHGXWBIbXx/rAYjLvcoy+4lwRUqjjIlg1Om+mjHmV8O+6xWYhIfvQN/8vU255G2ByJBvdc0H4rT20ZqlIFjuEXhP7CbqX4OTBOocv2WLGes0rCewJhzup8xAiUnduEZADyCM/IHan21goEWx7U0YDojEp0vP1v7sRH2iy5vM36k+rn1S2Y9LXnscxEB+6zPYeyayBUgEHmWckSNuemwD/9FehYorXY7vBbhrZq2QIDAQAB",
     "icons": {

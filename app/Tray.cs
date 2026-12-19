@@ -32,7 +32,7 @@ static class Popup
     {
         Func<string, string> safe = System.Security.SecurityElement.Escape;
         var x = new Windows.Data.Xml.Dom.XmlDocument();
-        x.LoadXml("<toast activationType=\"protocol\" launch=\"https://www.roblox.com/users/" + safe(person) + "/profile\"><visual><binding template=\"ToastGeneric\"><text>" + safe(title) + "</text>" + (sub == "" ? "" : "<text>" + safe(sub) + "</text>") + "<text>" + safe(small) + "</text></binding></visual></toast>");
+        x.LoadXml("<toast activationType=\"protocol\" launch=\"https://www.roblox.com/" + (person == "0" ? "home" : "users/" + safe(person) + "/profile") + "\"><visual><binding template=\"ToastGeneric\"><text>" + safe(title) + "</text>" + (sub == "" ? "" : "<text>" + safe(sub) + "</text>") + "<text>" + safe(small) + "</text></binding></visual></toast>");
         var to = Windows.UI.Notifications.ToastNotificationManager.CreateToastNotifier(Id);
         bool off = false; try { off = to.Setting != Windows.UI.Notifications.NotificationSetting.Enabled; } catch { } // not known to Windows before the very first one
         if (off) return Blocked;
@@ -170,7 +170,7 @@ static class Tray
         icon.MouseClick += (o, e) => { if (e.Button == WinForms.MouseButtons.Left) try { Process.Start(new ProcessStartInfo(App, "--helper-setup") { UseShellExecute = false }); } catch { } };
         icon.BalloonTipClicked += (o, e) => { if (clickTo != null) Process.Start(new ProcessStartInfo("https://www.roblox.com/users/" + clickTo + "/profile") { UseShellExecute = true }); };
         var menu = new WinForms.ContextMenuStrip();
-        var state = new WinForms.ToolStripMenuItem("Roblarx helper: checking") { Enabled = false };
+        var state = new WinForms.ToolStripMenuItem("Roblarx helper: on") { Enabled = false };
         var pause = new WinForms.ToolStripMenuItem("Pause");
         bool paused = false;
         pause.Click += (o, e) => { paused = !paused; Helper.paused = paused; pause.Text = paused ? "Resume" : "Pause"; try { if (paused) File.WriteAllText(Path.Combine(Helper.Dir, "paused"), ""); else File.Delete(Path.Combine(Helper.Dir, "paused")); } catch { } };
@@ -182,10 +182,10 @@ static class Tray
         ui.Load += (o, e) => ui.Hide();
         var worker = new Thread(() => Helper.Run(n => ui.BeginInvoke((Action)(() =>
         {
-            string sub = n.Length > 3 ? n[3] : "", why = Popup.Send(n[0], n[1], sub, "Click to see their profile");
+            string sub = n.Length > 3 ? n[3] : "", why = Popup.Send(n[0], n[1], sub, "Click to open their profile");
             Helper.Note("notification: " + (why == "" ? "shown by Windows" : why == Popup.Blocked ? "Windows has Roblarx notifications turned off" : "old style (" + why + ")"));
             if (why == "" || why == Popup.Blocked) return;
-            clickTo = n[0]; icon.BalloonTipTitle = n[1]; icon.BalloonTipText = (n.Length > 3 && n[3] != "" ? n[3] + "\n" : "") + "Roblarx · click to see their profile"; icon.BalloonTipIcon = WinForms.ToolTipIcon.None; icon.Visible = true; shownFor = DateTime.Now.AddSeconds(8); icon.ShowBalloonTip(6000);
+            clickTo = n[0]; icon.BalloonTipTitle = n[1]; icon.BalloonTipText = (n.Length > 3 && n[3] != "" ? n[3] + "\n" : "") + "Roblarx · click to open their profile"; icon.BalloonTipIcon = WinForms.ToolTipIcon.None; icon.Visible = true; shownFor = DateTime.Now.AddSeconds(8); icon.ShowBalloonTip(6000);
         })), () => stop.WaitOne(0))) { IsBackground = true };
         worker.Start();
         var tick = new WinForms.Timer { Interval = 1000 };
@@ -193,7 +193,7 @@ static class Tray
         {
             if (stop.WaitOne(0)) { icon.Visible = false; WinForms.Application.Exit(); return; }
             bool want = Helper.Pref("tray", true) || DateTime.Now < shownFor; if (icon.Visible != want) icon.Visible = want; // "System tray icon"
-            state.Text = paused ? "Roblarx helper: paused" : !Helper.HasLogin ? "Roblarx helper: needs your login" : Helper.BrowserOn() ? "Roblarx helper: browser is open, standing by" : "Roblarx helper: checking";
+            state.Text = paused ? "Roblarx helper: paused" : !Helper.HasLogin ? "Roblarx helper: needs your login" : Helper.BrowserOn() ? "Roblarx helper: browser is open, standing by" : "Roblarx helper: on";
         };
         tick.Start();
         WinForms.Application.Run(ui);

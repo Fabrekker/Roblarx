@@ -39,6 +39,7 @@ static class App
             if (mode == "--install") { Core.Install(null); Console.WriteLine("installed " + Core.Installed()); return 0; }
             if (mode == "--switch") { Core.AutoUpdates = !Core.AutoUpdates; Console.WriteLine(Core.AutoUpdates ? "ON" : "OFF"); return 0; }
             if (mode == "--afk-now") { foreach (var a in Helper.AfkNow(true)) Console.WriteLine(a[0] + "|" + a[1] + "|" + a[2] + "|" + a[3]); return 0; } // for the automatic checks
+            if (mode == "--test-text") { Console.WriteLine(string.Join("|", Helper.TestLookup())); return 0; } // for the automatic checks: what the test says, without showing it
             if (mode == "--write-logs") { Console.WriteLine(Helper.WriteLogs()); return 0; } // for the automatic checks
             if (mode == "--uninstall") { Tray.TurnOff(); Core.Uninstall(); return 0; }
             if (mode == "--helper" || mode == "--helper-takeover") return Tray.RunTray(mode == "--helper-takeover"); // takeover = after an update: replaces the one that's running
@@ -171,7 +172,8 @@ class Win : Window
         // the same look as the Roblarx popup: a rounded frame on a darker edge
         var shade = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false };
         var frame = new Border { LayoutTransform = new ScaleTransform(Size, Size), Margin = new Thickness(14), CornerRadius = new CornerRadius(20), Background = Edge, Padding = new Thickness(7),
-            Child = new Border { CornerRadius = new CornerRadius(14), Background = Page, BorderBrush = Line, BorderThickness = new Thickness(1), Child = inside } };
+            Child = new Border { CornerRadius = new CornerRadius(14), Background = Page, BorderBrush = Line, BorderThickness = new Thickness(1), Child = front = new Grid { Children = { inside } } } };
+        PreviewKeyDown += (o, e) => { if (e.Key == Key.Escape && notesPop != null) { CloseNotes(); e.Handled = true; } };
         var whole = new Grid { Children = { shade, frame } }; Content = whole;
         // (drawing that soft shadow again for every small change is what made the window lag)
         whole.SizeChanged += (o, e) =>
@@ -214,13 +216,56 @@ class Win : Window
         var t = new ControlTemplate(typeof(Button)) { VisualTree = face }; var over = new Trigger { Property = IsMouseOverProperty, Value = true }; over.Setters.Add(new Setter(Border.BackgroundProperty, C("#33363f"), "f")); t.Triggers.Add(over);
         return new Button { Template = t, Width = 32, Height = 28, Margin = new Thickness(0, 8, 8, 8), ToolTip = "Close" };
     }
+    // Our own scroll bar: slim and rounded, lighter when you point at it, no arrows
+    static Style slim;
+    static ScrollViewer Slim(ScrollViewer v)
+    {
+        if (slim == null) slim = (Style)System.Windows.Markup.XamlReader.Parse(@"<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='ScrollBar'>
+            <Setter Property='Width' Value='8'/><Setter Property='MinWidth' Value='8'/><Setter Property='Margin' Value='6,0,0,0'/>
+            <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ScrollBar'><Border CornerRadius='4' Background='#1c1e23'>
+                <Track x:Name='PART_Track' IsDirectionReversed='True'>
+                    <Track.DecreaseRepeatButton><RepeatButton Command='ScrollBar.PageUpCommand' Focusable='False'><RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Background='Transparent'/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
+                    <Track.IncreaseRepeatButton><RepeatButton Command='ScrollBar.PageDownCommand' Focusable='False'><RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Background='Transparent'/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
+                    <Track.Thumb><Thumb MinHeight='28'><Thumb.Template><ControlTemplate TargetType='Thumb'><Border x:Name='t' CornerRadius='4' Background='#4b4f5a'/>
+                        <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='t' Property='Background' Value='#6b6f7a'/></Trigger><Trigger Property='IsDragging' Value='True'><Setter TargetName='t' Property='Background' Value='#335fff'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+                </Track></Border></ControlTemplate></Setter.Value></Setter></Style>");
+        v.Resources[typeof(ScrollBar)] = slim; return v;
+    }
     static Border Box(UIElement child, Thickness margin) { return new Border { Background = Card, BorderBrush = Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 11, 14, 11), Margin = margin, Child = child }; }
     bool tall; // the helper's screen has more to say
     public static string shotsMode; // set while taking pictures (never starts the helper then)
+    // Patch notes: a pop-up over the menu. ✕, Esc or a click next to it closes it. The list is the extension's own (core/patch-notes.json)
+    Grid front; Border notesPop;
+    void CloseNotes() { if (notesPop != null) front.Children.Remove(notesPop); notesPop = null; }
+    public static List<Dictionary<string, object>> Notes()
+    {
+        using (var s = typeof(Win).Assembly.GetManifestResourceStream("patch-notes.json")) using (var r = new StreamReader(s)) return new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<List<Dictionary<string, object>>>(r.ReadToEnd()).Take(4).ToList(); // the last 4
+    }
+    void PatchNotes()
+    {
+        CloseNotes(); var list = new StackPanel { Margin = new Thickness(0, 0, 8, 4) }; bool first = true;
+        foreach (var n in Notes())
+        {
+            string app = Convert.ToString(n["app"]), day = DateTime.ParseExact(Convert.ToString(n["date"]), "yyyy-MM-dd", null).ToString("MMM d", System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+            var head = new DockPanel { Margin = new Thickness(0, first ? 0 : 16, 0, 4) }; first = false; var when = T((app != "" ? "Launcher " + app + " · " : "") + day, 12, false, Quiet, new Thickness(0)); DockPanel.SetDock(when, Dock.Right); head.Children.Add(when); head.Children.Add(T(Convert.ToString(n["v"]), 14.5, true, Ink, new Thickness(0))); list.Children.Add(head);
+            foreach (var key in new[] { "added", "fixed" }) foreach (var t in ((System.Collections.IEnumerable)n[key]).Cast<object>())
+            {
+                var line = new DockPanel { Margin = new Thickness(0, 2, 0, 2) }; var dot = new Ellipse { Width = 5, Height = 5, Fill = Blue, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(2, 8, 9, 0) }; DockPanel.SetDock(dot, Dock.Left); line.Children.Add(dot);
+                var words = T("", 13, false, Ink, new Thickness(0)); if (key == "fixed") words.Inlines.Add(new System.Windows.Documents.Run("Fixed: ") { Foreground = Quiet, FontWeight = FontWeights.SemiBold }); words.Inlines.Add(new System.Windows.Documents.Run(Convert.ToString(t))); line.Children.Add(words); list.Children.Add(line);
+            }
+        }
+        var close = Cross(); close.Click += (o, e) => CloseNotes(); DockPanel.SetDock(close, Dock.Right);
+        var top = new DockPanel { Margin = new Thickness(0, 0, -6, 8), Children = { close, T("Patch notes", 18, true, Ink, new Thickness(0)) } }; DockPanel.SetDock(top, Dock.Top);
+        var all = new DockPanel { Children = { top, Slim(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Visible }) } };
+        var card = new Border { Width = 440, MaxHeight = 560, Margin = new Thickness(20), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Background = Card, BorderBrush = Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(18, 12, 14, 16), Child = all };
+        card.MouseLeftButtonDown += (o, e) => e.Handled = true;
+        notesPop = new Border { Background = new SolidColorBrush(Color.FromArgb(150, 8, 9, 12)), CornerRadius = new CornerRadius(13), Child = card }; notesPop.MouseLeftButtonDown += (o, e) => CloseNotes();
+        front.Children.Add(notesPop); notesPop.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
+    }
     Border backSlot; // "← Main menu", top left, on the helper menu
     bool tallest; // the helper menu has the most rows
     const double Size = 0.88; // the whole window, scaled down evenly so it isn't big on screen
-    void Show(UIElement screen) { menu = ""; if (backSlot != null) backSlot.Child = null; Height = Math.Round((tallest ? 780 : tall ? 600 : 470) * Size); Width = Math.Round((tallest ? 880 : 600) * Size); tall = false; tallest = false; body.Children.Clear(); body.Children.Add(screen); screen.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))); }
+    void Show(UIElement screen) { CloseNotes(); menu = ""; if (backSlot != null) backSlot.Child = null; Height = Math.Round((tallest ? 780 : tall ? 600 : 470) * Size); Width = Math.Round((tallest ? 880 : 600) * Size); tall = false; tallest = false; body.Children.Clear(); body.Children.Add(screen); screen.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))); }
     static void Pop(FrameworkElement e, double from, int ms, double turn)
     {
         var s = new ScaleTransform(1, 1); var r = new RotateTransform(0); e.RenderTransformOrigin = new Point(.5, .5); e.RenderTransform = new TransformGroup { Children = { s, r } };
@@ -465,6 +510,12 @@ class Win : Window
         }) { IsBackground = true }.Start();
     }
     // One real lookup, shown as a real Windows notification (and written under the button)
+    // A short "it worked" goes away by itself after 5 seconds (unless something else is said there by then)
+    static void GoneSoon(TextBlock said)
+    {
+        string now = said.Text; var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        t.Tick += (o, e) => { t.Stop(); if (said.Text == now) said.Text = ""; }; t.Start();
+    }
     void SendTest(TextBlock said)
     {
         said.Text = "Checking with Roblox..."; said.Foreground = Quiet;
@@ -476,7 +527,7 @@ class Win : Window
                 // The same way as the real ones, so seeing this test means you'll see those too
                 string why = Popup.Send(r[0] == "" ? "1" : r[0], r[1], r.Length > 3 ? r[3] : "", r[2]);
                 if (why == Popup.Blocked) { said.Text = "Windows has Roblarx notifications turned off: Windows Settings > System > Notifications > Roblarx"; said.Foreground = C("#ff8a80"); return; }
-                bool ok = r[1].StartsWith("Test:"); said.Text = ok ? "Sent: " + r[1].Substring(6) : r[1] + ": " + r[2]; said.Foreground = ok ? C("#7ee2a8") : C("#ff8a80");
+                bool ok = r[1].StartsWith("Test:"); said.Text = ok ? "Sent: " + r[1].Substring(6) : r[1] + ": " + r[2]; said.Foreground = ok ? C("#7ee2a8") : C("#ff8a80"); if (ok) GoneSoon(said);
                 if (why == "") return;
                 var icon = new System.Windows.Forms.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName), Visible = true, Text = "Roblarx" };
                 icon.ShowBalloonTip(6000, r[1], r[2], System.Windows.Forms.ToolTipIcon.None);
@@ -490,16 +541,16 @@ class Win : Window
     {
         var rows = new StackPanel();
         Action fill = null; DateTime filled = DateTime.MinValue, drawn = DateTime.MinValue; string filledFor = "";
-        var scroll = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 518 };
-        // AFK Tracker: who's AFK right now, with a clock that runs. Follows Bell / Everyone; gone when nobody is
+        var scroll = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Visible, Height = 518 }; Slim(scroll); // the bar is always there, also when everything fits
+        // AFKers: who's AFK right now, with a clock that runs. Follows Bell / Everyone; gone when nobody is
         var afkRows = new StackPanel(); var clocks = new List<KeyValuePair<TextBlock, object[]>>();
-        var afkBox = Box(new StackPanel { Children = { T("AFK Tracker", 13, true, Ink, new Thickness(2, 0, 0, 3)), new ScrollViewer { Content = afkRows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 66 } } }, new Thickness(0, 8, 0, 0));
+        var afkBox = Box(new StackPanel { Children = { T("AFKers", 13, true, Ink, new Thickness(2, 0, 0, 3)), Slim(new ScrollViewer { Content = afkRows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 66 }) } }, new Thickness(0, 8, 0, 0));
         Action drawAfk = () =>
         {
             var who = shotAfk ?? Helper.AfkNow(Helper.Pref("activityEveryone", false)); afkRows.Children.Clear(); clocks.Clear();
             foreach (var a in who)
             {
-                var time = T(Helper.Ticking((long)a[2], (bool)a[3]), 12.5, true, Ink, new Thickness(8, 0, 2, 0)); time.ToolTip = (bool)a[3] ? "AFK since " + new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds((long)a[2]).ToLocalTime().ToString("h:mm tt") : "AFK since before Roblarx noticed, so at least this long";
+                var time = T(Helper.Ticking((long)a[2], (bool)a[3]), 12.5, true, Ink, new Thickness(8, 0, 2, 0)); time.ToolTip = (bool)a[3] ? "AFK since " + new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds((long)a[2]).ToLocalTime().ToString("h:mm tt") : "AFK for at least this long";
                 var line = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 13, Foreground = Ink, Margin = new Thickness(2, 2, 0, 2) }; line.Inlines.Add(Span(Convert.ToString(a[0]), 13, true)); var g = Span("  " + Convert.ToString(a[1]), 12, false); g.Foreground = Quiet; g.FontSize = 12; line.Inlines.Add(g);
                 var row = new DockPanel(); DockPanel.SetDock(time, Dock.Right); row.Children.Add(time); row.Children.Add(line); afkRows.Children.Add(row); clocks.Add(new KeyValuePair<TextBlock, object[]>(time, a));
             }
@@ -556,7 +607,7 @@ class Win : Window
                     string howLong = mins < 60 ? mins + "m" : Math.Floor(mins / 60) + "h" + (mins % 60 > 0 ? " " + mins % 60 + "m" : "");
                     var pic = new Image { Width = 200, Height = 112, Stretch = Stretch.UniformToFill, Margin = new Thickness(0, 0, 0, 6), Visibility = Visibility.Collapsed };
                     var summary = new TextBlock { FontSize = 11.5, Foreground = Quiet, TextWrapping = TextWrapping.Wrap, MaxWidth = 200, Margin = new Thickness(0, 2, 0, 4), Visibility = Visibility.Collapsed };
-                    var tip = new StackPanel { MaxWidth = 210, Children = { pic, T(game, 13, true, Ink, new Thickness(0)), T(a.ContainsKey("sub") ? Convert.ToString(a["sub"]) : "", 11.5, false, Quiet, new Thickness(0)), summary, T(ended ? "Played " + howLong : "Playing for " + howLong + " so far", 12, false, Ink, new Thickness(0, 2, 0, 0)), T("Started " + when.ToString("h:mm tt"), 12, false, Quiet, new Thickness(0)) } };
+                    var tip = new StackPanel { MaxWidth = 210, Children = { pic, T(game, 13, true, Ink, new Thickness(0)), T(a.ContainsKey("sub") ? Convert.ToString(a["sub"]) : "", 11.5, false, Quiet, new Thickness(0)), summary, T("Playtime: " + howLong, 12, false, Ink, new Thickness(0, 2, 0, 0)), T("Started " + when.ToString("h:mm tt"), 12, false, Quiet, new Thickness(0)) } };
                     if (a.ContainsKey("with")) tip.Children.Add(T("With " + Convert.ToString(a["with"]), 12, false, Quiet, new Thickness(0)));
                     if (pl != "" && pl != "0") tip.Children.Add(T("Click to open the game page", 12, false, C("#8fb0ff"), new Thickness(0, 2, 0, 0)));
                     if (((TextBlock)tip.Children[2]).Text == "") tip.Children.RemoveAt(2);
@@ -588,7 +639,7 @@ class Win : Window
         var gamesBox = new CheckBox { Template = TickLook(true), IsChecked = Helper.Pref("activityGamesOnly", false), Content = T("Games only", 12, false, Quiet, new Thickness(4, 0, 0, 0)), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 2, 0), Cursor = Cursors.Hand };
         gamesBox.Click += (x, e) => { Helper.SetPref("activityGamesOnly", gamesBox.IsChecked == true); fill(); };
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) }; DockPanel.SetDock(gamesBox, Dock.Right); head.Children.Add(gamesBox); head.Children.Add(whoPick);
-        // "Delete data after N days", the same setting as in Roblarx (Settings > Activity log settings). Used when you press Enter or
+        // "Delete stats after N days", the same setting as in Roblarx (Settings > Activity log settings). Used when you press Enter or
         // click away, never while typing (so "1" on the way to "14" deletes nothing)
         var days = new TextBox { Text = (shotActivity != null ? 7 : Helper.KeepDays).ToString(), Width = 46, Height = 24, MaxLength = 4, TextAlignment = TextAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Background = C("#121215"), Foreground = Ink, BorderBrush = Line, CaretBrush = Ink, FontSize = 12.5, Margin = new Thickness(7, 0, 7, 0) };
         var note = T("0 = indefinite", 12, false, Quiet, new Thickness(10, 3, 0, 0)); var back = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
@@ -596,11 +647,12 @@ class Win : Window
         Action<int> saved = n => { note.Text = n == 0 ? "✓ Saved: forever" : "✓ Saved: " + n + (n == 1 ? " day" : " days"); note.Foreground = C("#7ee2a8"); back.Stop(); back.Start(); }; // "it went through"
         Action<bool> keep = enter => { int n; if (!int.TryParse(days.Text.Trim(), out n) || n < 0) { days.Text = Helper.KeepDays.ToString(); return; } n = Math.Min(n, 3650); days.Text = n.ToString(); if (n == Helper.KeepDays) { if (enter) saved(n); return; } Helper.KeepDays = n; Helper.Prune(); fill(); saved(n); };
         days.PreviewTextInput += (x, e) => e.Handled = !e.Text.All(char.IsDigit); days.LostKeyboardFocus += (x, e) => keep(false); days.KeyDown += (x, e) => { if (e.Key == Key.Enter) keep(true); }; if (shotSaved) saved(7);
-        var daysRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 0, 0, 8), Children = { T("Delete data after", 12.5, false, Ink, new Thickness(0, 3, 0, 0)), days, T("days", 12.5, false, Ink, new Thickness(0, 3, 0, 0)), note } };
+        var daysRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 0, 0, 8), Children = { T("Delete stats after", 12.5, false, Ink, new Thickness(0, 3, 0, 0)), days, T("days", 12.5, false, Ink, new Thickness(0, 3, 0, 0)), note } };
         // New things show up by themselves while this is open (not while the mouse is on the list, so nothing moves under it)
         var look = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         look.Tick += (x, e) => { if (shotAfk == null && !afkRows.IsMouseOver) drawAfk(); if (shotActivity == null && !rows.IsMouseOver && (Helper.ActivityChanged != filled || DateTime.UtcNow - drawn > TimeSpan.FromMinutes(1) || string.Join(",", Helper.Belled().OrderBy(y => y)) != filledFor)) { fill(); if (!days.IsKeyboardFocused) days.Text = Helper.KeepDays.ToString(); } };
-        var panel = new StackPanel { Margin = new Thickness(0, 4, 18, 20), Width = 300, Children = { head, daysRow, Box(scroll, new Thickness(0)), afkBox } };
+        var logBox = Box(scroll, new Thickness(0)); logBox.Padding = new Thickness(14, 11, 6, 11); logBox.PreviewMouseWheel += (x, e) => { scroll.ScrollToVerticalOffset(scroll.VerticalOffset - e.Delta * 0.5); e.Handled = true; }; // anywhere over the box, not only right on the words
+        var panel = new StackPanel { Margin = new Thickness(0, 4, 18, 20), Width = 300, Children = { head, daysRow, logBox, afkBox } };
         panel.Loaded += (x, e) => { look.Start(); beat.Start(); }; panel.Unloaded += (x, e) => { look.Stop(); beat.Stop(); };
         return panel;
     }
@@ -631,12 +683,12 @@ class Win : Window
                 b.Click += (o, e) => { Helper.SetPref("speed", (string)b.Tag); foreach (var x in segs) x.IsChecked = x == b; };
                 segs.Add(b); seg.Children.Add(b);
             }
-            TextBlock speedTip; var speedInfo = InfoDot(new[] { "How often the helper checks the people you picked for notifications (everyone else: about every 2 minutes).", "The timing is never on a perfect clock: each check waits at least 65% of the speed you pick, then a random moment up to 135% (so ~2 s = 1.3 to 2.7 s).", "Fastest is as quick as Roblox safely allows. Truly instant would need Roblox's private live connection, which Roblarx never uses: it only looks things up.", "Saver checks less often and uses even less of your PC and internet." }, out speedTip);
-            var speedTitle = new StackPanel { Orientation = Orientation.Horizontal, Children = { T("Check speed", 14, true, Ink, new Thickness(0)), speedInfo } };
+            TextBlock speedTip; var speedInfo = InfoDot(new[] { "How often the helper refreshes the friends you picked for notifications (everyone else: about every 2 minutes).", "The timing is never on a perfect clock: each refresh waits at least 65% of the speed you pick, then a random moment up to 135% (so ~2 s = 1.3 to 2.7 s).", "Fastest is as quick as Roblox safely allows. Truly instant would need Roblox's private live connection, which Roblarx never uses: it only looks things up.", "Saver refreshes less often and uses even less of your PC and internet." }, out speedTip);
+            var speedTitle = new StackPanel { Orientation = Orientation.Horizontal, Children = { T("Refresh speed", 14, true, Ink, new Thickness(0)), speedInfo } };
             var speedRow = new DockPanel(); DockPanel.SetDock(seg, Dock.Right); speedRow.Children.Add(seg);
-            speedRow.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), Children = { speedTitle, T("How often it checks the people you picked", 12.5, false, Quiet, new Thickness(0, 1, 0, 0)) } });
+            speedRow.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), Children = { speedTitle, T("How often it refreshes your bell friends", 12.5, false, Quiet, new Thickness(0, 1, 0, 0)) } });
             list.Children.Add(speedRow);
-            row("Windows notifications", "When people you picked join a game or get on", sw(Helper.Pref("notify", true), v => Helper.SetPref("notify", v)));
+            row("Windows notifications", "When friends you pick get on or join a game", sw(Helper.Pref("notify", true), v => Helper.SetPref("notify", v)));
             row("Override browser notifications", "Off = your browser, while it's open. On = always the helper", sw(Helper.Pref("overrideBrowser", false), v => Helper.SetPref("overrideBrowser", v)));
             row("Remember my login", "Off = forgotten when you close the helper or restart your PC", sw(Helper.Pref("rememberLogin", true), v => { Helper.SetPref("rememberLogin", v); Helper.SetPref("loginBoot", Helper.BootStamp); }));
             row("Start with Windows", "Keeps working after you restart your PC", sw(shotAccount == null && Tray.StartsWithWindows, v => Tray.StartsWithWindows = v));
@@ -648,7 +700,7 @@ class Win : Window
                 T("The helper is on", 22, true, Ink, new Thickness(0, 0, 0, 4), TextAlignment.Center),
                 T(who == "" ? "Signed in" : "Signed in as " + who, 15, true, C("#8fb0ff"), new Thickness(0, 0, 0, 10), TextAlignment.Center),
                 new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 16), Children = { Btn("Log Out", false, ConfirmLogOut), new Border { Width = 8 }, Btn("Close Helper Menu", false, ConfirmClose) } },
-                new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, -6, 0, 14), Children = { new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Children = { Btn("Send test notification", false, () => SendTest(testSaid)), new Border { Width = 8 }, Btn("Open logs", false, () => OpenLogs(testSaid)) } }, testSaid } },
+                new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, -6, 0, 14), Children = { new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Children = { Btn("Send test notification", false, () => SendTest(testSaid)), new Border { Width = 8 }, Btn("Open logs", false, () => OpenLogs(testSaid)), new Border { Width = 8 }, Btn("Patch notes", false, PatchNotes) } }, testSaid } },
                 T("Helper settings", 13, true, Quiet, new Thickness(2, 0, 0, 6)),
                 Box(list, new Thickness(0)) } };
             Show(new DockPanel { Children = { leftSide, ActivityPanel() } }); menu = "--helper-setup";
@@ -701,6 +753,14 @@ class Win : Window
         var frames = new List<double>(); var clock = System.Diagnostics.Stopwatch.StartNew(); double last = -1; TimeSpan seen = TimeSpan.Zero;
         EventHandler tick = (o, e) => { var at = ((RenderingEventArgs)e).RenderingTime; if (at == seen) return; seen = at; double ms = clock.Elapsed.TotalMilliseconds; if (last >= 0) frames.Add(ms - last); last = ms; sv.ScrollToVerticalOffset(sv.VerticalOffset + 22); };
         CompositionTarget.Rendering += tick; wait(5000); CompositionTarget.Rendering -= tick;
+        PatchNotes(); wait(300); bool open1 = front.Children.Contains(notesPop); double tall1 = ((FrameworkElement)notesPop.Child).ActualHeight; var escape = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(this), 0, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent }; RaiseEvent(escape); bool shut1 = notesPop == null && front.Children.Count == 1;
+        PatchNotes(); notesPop.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = MouseLeftButtonDownEvent }); bool shut2 = notesPop == null;
+        PatchNotes(); Button x1 = null; Action<DependencyObject> cross = null; cross = d => { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d) && x1 == null; i++) { var c = VisualTreeHelper.GetChild(d, i); if (c is Button) x1 = (Button)c; else cross(c); } }; wait(100); cross(notesPop); x1.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Console.WriteLine("patch notes: " + Notes().Count + " versions, newest " + Notes()[0]["v"] + " / " + Notes()[0]["app"] + ", opens " + open1 + " " + Math.Round(tall1) + " high, Esc closes " + shut1 + ", a click next to it closes " + shut2 + ", the X closes " + (notesPop == null));
+        var said1 = T("Sent", 12, false, Quiet, new Thickness(0)); var said2 = T("Sent", 12, false, Quiet, new Thickness(0)); GoneSoon(said1); GoneSoon(said2); said2.Text = "Something new"; wait(4000); bool there = said1.Text == "Sent"; wait(1500); Console.WriteLine("sent message: there after 4 s " + there + ", gone after 5 s " + (said1.Text == "") + ", a newer one stays " + (said2.Text != ""));
+        // the wheel on an empty spot of the box scrolls too, and the bar is ours and always there
+        sv.ScrollToTop(); wait(100); var box = (UIElement)VisualTreeHelper.GetParent(sv); box.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -120) { RoutedEvent = Mouse.PreviewMouseWheelEvent }); wait(100);
+        var bar = (ScrollBar)sv.Template.FindName("PART_VerticalScrollBar", sv); Console.WriteLine("wheel moved " + Math.Round(sv.VerticalOffset) + ", bar " + bar.Visibility + " " + bar.ActualWidth + " wide, thumb " + (bar.Template.FindName("PART_Track", bar) is Track));
         frames.Sort(); Console.WriteLine("open " + open + " ms, scrolling: " + Math.Round(frames.Count / 5.0) + " frames a second, slowest 5% " + Math.Round(frames[(int)(frames.Count * .95)]) + " ms, worst " + Math.Round(frames.Last()) + " ms"); Close();
     }
     // ---------- Pictures of every screen (for previews) ----------
@@ -721,7 +781,8 @@ class Win : Window
             new Dictionary<string, object> { { "t", nowMs - 900000 }, { "id", "11" }, { "name", "Kai" }, { "what", "joined Ari in Obby Tower" }, { "game", "Obby Tower" }, { "pl", "606849621" }, { "with", "Ari" }, { "sub", "Sub-place: Boss Arena" }, { "bell", false } },
             new Dictionary<string, object> { { "t", nowMs - 3000000 }, { "id", "12" }, { "name", "Luna" }, { "what", "went offline" }, { "bell", false } },
             new Dictionary<string, object> { { "t", nowMs - 90000000 }, { "id", "10" }, { "name", "Ari" }, { "what", "left their game" }, { "bell", false } } };
-        shotAfk = new List<object[]> { new object[] { "Kai", "Survive a Night", nowMs - 8045000, true }, new object[] { "Milo", "Survive a Night", nowMs - 1200000, false } }; HelperScreen(); snap("9-helper-on", 700); shotSaved = true; HelperScreen(); snap("9d-saved", 700); shotSaved = false; shotActivity = null; shotAccount = null; ConfirmLogOut(); snap("9b-logout", 500); ConfirmClose(); snap("9c-close", 500); Remove(); snap("7-remove", 500); Close();
+        shotAfk = new List<object[]> { new object[] { "Kai", "Survive a Night", nowMs - 8045000, true }, new object[] { "Milo", "Survive a Night", nowMs - 1200000, false } }; HelperScreen(); snap("9-helper-on", 700);
+        var few = shotActivity; shotActivity = Enumerable.Range(0, 60).Select(i => new Dictionary<string, object> { { "t", nowMs - i * 1500000L }, { "id", (10 + i % 5).ToString() }, { "name", new[] { "Ari", "Kai", "Luna", "Milo", "Jules" }[i % 5] }, { "what", i % 3 == 0 ? "left their game" : "joined " + (i % 2 == 0 ? "Tycoon Life" : "Sky Wars") }, { "bell", true } }).ToList(); foreach (var r in shotActivity) if (((string)r["what"]).StartsWith("joined")) { r["game"] = ((string)r["what"]).Substring(7); r["pl"] = "1"; r["k"] = ""; } HelperScreen(); snap("9e-scroll", 700); shotActivity = few; PatchNotes(); snap("9f-notes", 500); shotSaved = true; HelperScreen(); snap("9d-saved", 700); shotSaved = false; shotActivity = null; shotAccount = null; ConfirmLogOut(); snap("9b-logout", 500); ConfirmClose(); snap("9c-close", 500); Remove(); snap("7-remove", 500); Close();
     }
 }
 

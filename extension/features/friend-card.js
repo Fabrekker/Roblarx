@@ -104,12 +104,12 @@
                             // what Roblarx saw last time (Roblox itself keeps no history)
                             was || seen ? el("div", { class: "roblarx-gc-here" },
                                 was ? row("Last Played:", lastGame(was)) : null,
-                                was && L.playText(was, was.end) ? row("They Played:", L.playText(was, was.end)) : null,
+                                was && L.playText(was, was.end) ? row("Playtime:", L.playText(was, was.end)) : null,
                                 was && d.lastWith.length ? row("Played With:", people(d.lastWith)) : null,
-                                seen ? row("Last Seen:", L.whenText(seen, Date.now())) : was && kind === "offline" ? row("Last Seen:", L.whenText(was.end, Date.now())) : null) : null,
+                                seen ? row("Last Online:", L.whenText(seen, Date.now())) : was && kind === "offline" ? row("Last Online:", L.whenText(was.end, Date.now())) : null) : null,
                         ],
                     played || d.also.length ? el("div", { class: "roblarx-gc-here" },
-                        played ? el("div", { class: "roblarx-gc-row" }, el("span", { class: "roblarx-gc-label", text: "In-game Time:" }), el("span", { class: "roblarx-gc-time", text: played })) : null,
+                        played ? el("div", { class: "roblarx-gc-row" }, el("span", { class: "roblarx-gc-label", text: "Playtime:" }), el("span", { class: "roblarx-gc-time", text: played })) : null,
                         // friends playing the same game: in their server ("Playing With:"), then in another server ("Other Servers:")
                         ...[[false, "Playing With:"], [true, "Other Servers:"]].map(([far, label]) => {
                             const list = d.also.filter(a => a.far === far); // same server, then the same game in another server

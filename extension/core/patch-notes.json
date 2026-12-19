@@ -1,0 +1,3 @@
+[
+    {"v":"0.11.23","app":"1.4.12","date":"2026-12-18","added":["Patch notes, right here and in the helper","Simpler wording everywhere, with \"Playtime\" on every card","The helper's activity log has its own scroll bar","The test notification works with nobody on the bell, and its \"Sent\" message goes away by itself"],"fixed":["Friends who were already AFK during an update show up under AFKers right away"]}
+]

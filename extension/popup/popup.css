@@ -211,3 +211,12 @@ select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--rx-border
 .numbox input { width: 64px; height: 28px; box-sizing: border-box; padding: 0 8px; border-radius: 8px; border: 1px solid var(--rx-border); background: transparent; color: var(--rx-text); font: inherit; font-size: 13px; text-align: right; }
 .linkrow { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .linkrow:hover { background: color-mix(in srgb, var(--rx-text) 5%, transparent); }
+
+/* Patch notes */
+.note { padding: 11px 13px 12px; }
+.notehead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.notehead b { font-size: 14.5px; }
+.note ul { list-style: none; margin: 6px 0 0; padding: 0; font-size: 13px; }
+.note li { position: relative; padding: 2.5px 0 2.5px 14px; }
+.note li::before { content: ""; position: absolute; left: 2px; top: 10px; width: 5px; height: 5px; border-radius: 50%; background: var(--rx-accent); }
+.note li b { font-weight: 600; color: var(--rx-muted); }

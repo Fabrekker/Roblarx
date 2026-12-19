@@ -375,7 +375,7 @@
     };
     L.signText = function (name, sign, now) {
         const m = Math.max(0, Math.round((now - sign.t) / 60_000)), h = Math.round(m / 60), d = Math.round(h / 24), n = (x, w) => `${x} ${w}${x === 1 ? "" : "s"} ago`;
-        return `${name} is offline, yet was seen getting a badge${sign.game ? ` in ${sign.game}` : ""} ${m < 1 ? "just now" : m < 60 ? n(m, "minute") : h < 24 ? n(h, "hour") : n(d, "day")} (${new Date(sign.t).toLocaleDateString("en-US", { month: "long", day: "numeric" })})`;
+        return `${name} got a badge${sign.game ? ` in ${sign.game}` : ""} ${m < 1 ? "just now" : m < 60 ? n(m, "minute") : h < 24 ? n(h, "hour") : n(d, "day")} (${new Date(sign.t).toLocaleDateString("en-US", { month: "long", day: "numeric" })})`;
     };
     // Hovering a game in the log: how long that session lasted (until their next change), when it started, who with
     L.activityDetails = function (e, all, now) {
@@ -383,7 +383,7 @@
         const next = Array.isArray(all) ? all.filter(x => x.id === e.id && x.t > e.t).sort((a, b) => a.t - b.t)[0] : all ? { t: all } : null;
         const mins = Math.max(1, Math.round(((next ? next.t : now) - e.t) / 60_000));
         const long = [[Math.floor(mins / 60), "h"], [mins % 60, "m"]].filter(([n]) => n).map(([n, w]) => n + w).join(" ");
-        return { played: next ? `Played ${long}` : `Playing for ${long} so far`, link: e.pl ? `https://www.roblox.com/games/${e.pl}` : "" };
+        return { played: `Playtime: ${long}`, link: e.pl ? `https://www.roblox.com/games/${e.pl}` : "" };
     };
     L.activityText = function (e, name, withName) {
         if (e.kind === "game" && e.moved) return `${name} is now in ${e.game || "a game"}`;
@@ -404,7 +404,7 @@
         const at = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " ");
         return `${days <= 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${at}`;
     };
-    // The card's "In-game Time:" value: to the minute. "+" = at least (they were already playing when nobody was looking yet)
+    // The card's "Playtime:" value: to the minute. "+" = at least (they were already playing when nobody was looking yet)
     L.playText = function (e, now) {
         if (!e || !e.k || !e.t) return "";
         const exact = ms => { const m = Math.floor(ms / 60_000), h = Math.floor(m / 60), d = Math.floor(h / 24); return (d >= 2 ? [[d, "d"], [h % 24, "h"]] : [[h, "h"], [m % 60, "m"]]).filter(([n]) => n).map(([n, w]) => n + w).join(" "); }; // "16h 42m"
