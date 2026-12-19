@@ -258,6 +258,7 @@ async function helperSync(inLine, again) { // inLine = called from the play-time
     if (!fresh.length || r.took) { if (!loggedAt) loggedAt = 1; sentAt = startedAt; }
     if (fresh.length && r.took) await chrome.storage.local.set({ [sentKey]: fresh.reduce((t, e) => Math.max(t, e.u || e.t), sent) });
     if (undo.length && r.took !== undefined) await chrome.storage.local.set({ [undoKey]: ((await get(undoKey)) || []).filter(u => !undo.some(x => x.id === u.id && x.t === u.t)) });
+    if (r.subplaces >= 0) { const now = (await get("settings")) || {}, want = r.subplaces === 1; if (((now.alerts || {}).subplaces === true) !== want) await chrome.storage.local.set({ settings: { ...now, alerts: { ...now.alerts, subplaces: want } } }); } // "Sub-place notifications" was changed in the launcher
     if (r.keepDays >= 0) { const now = (await get("settings")) || {}; if (((now.general || {}).keepDays ?? 3) !== r.keepDays) await chrome.storage.local.set({ settings: { ...now, general: { ...now.general, keepDays: r.keepDays } } }); } // "Delete stats after" was changed in the launcher
     // One after the other with Roblarx's own checks, so neither ever overwrites what the other just found
     const takeIn = async () => {

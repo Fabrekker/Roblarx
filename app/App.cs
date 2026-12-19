@@ -699,7 +699,7 @@ class Win : Window
             Action<string, string, UIElement> row = (title, sub, right) =>
             {
                 var d = new DockPanel { Margin = new Thickness(0, list.Children.Count == 0 ? 0 : 0, 0, 0) };
-                if (list.Children.Count > 0) list.Children.Add(new Border { Height = 1, Background = C("#33363f"), Margin = new Thickness(0, 9, 0, 9) });
+                if (list.Children.Count > 0) list.Children.Add(new Border { Height = 1, Background = C("#33363f"), Margin = new Thickness(0, 5, 0, 5) });
                 DockPanel.SetDock(right, Dock.Right); d.Children.Add(right);
                 d.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), Children = { T(title, 14, true, Ink, new Thickness(0)), T(sub, 12.5, false, Quiet, new Thickness(0, 1, 0, 0)) } });
                 list.Children.Add(d);
@@ -720,6 +720,7 @@ class Win : Window
             speedRow.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), Children = { speedTitle, T("How often it refreshes your bell friends", 12.5, false, Quiet, new Thickness(0, 1, 0, 0)) } });
             list.Children.Add(speedRow);
             row("Windows notifications", "When friends you pick get on or join a game", sw(Helper.Pref("notify", true), v => Helper.SetPref("notify", v)));
+            row("Sub-place notifications", "When a friend moves to another part of their game", sw(Helper.Subplaces, v => Helper.Subplaces = v));
             row("Override browser notifications", "Off = your browser, while it's open. On = always the helper", sw(Helper.Pref("overrideBrowser", false), v => Helper.SetPref("overrideBrowser", v)));
             row("Remember my login", "Off = forgotten when you close the helper or restart your PC", sw(Helper.Pref("rememberLogin", true), v => { Helper.SetPref("rememberLogin", v); Helper.SetPref("loginBoot", Helper.BootStamp); }));
             row("Start with Windows", "Keeps working after you restart your PC", sw(shotAccount == null && Tray.StartsWithWindows, v => Tray.StartsWithWindows = v));

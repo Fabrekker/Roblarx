@@ -78,7 +78,7 @@
                 settings: [
                     { key: "game", type: "toggle", label: "Joins a game", default: true },
                     { key: "online", type: "toggle", label: "Comes online", hint: "Off = only when they join a game", default: true },
-                    { key: "subplaces", type: "toggle", label: "Switches sub-places", hint: "Moves to another part of their game, like a boss arena (never AFK worlds)", default: false },
+                    { key: "subplaces", type: "toggle", label: "Sub-place notifications", hint: "When a friend moves to another part of their game, like a boss arena (never AFK worlds)", default: false },
                     { key: "page", type: "toggle", label: "While I'm on Roblox", hint: "A card at the top, only for what happens right then", default: true },
                     { key: "catchup", type: "toggle", label: "Catch me up", hint: "When you open Roblox: one card with who got on while you were away", default: false },
                     { key: "windows", type: "toggle", label: "Windows notifications", hint: "A Windows popup too, even while you're on Roblox", default: true },

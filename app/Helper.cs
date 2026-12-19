@@ -299,6 +299,12 @@ static class Helper
         }
     }
     // "Delete stats after N days" (0 = indefinite, with a size cap so it can never fill the disk). You can set it here or in
+    // "Switches sub-places" in Roblarx, the same switch here: works at once, and waits in "subplacesNew" until Roblarx has taken it over
+    public static bool Subplaces
+    {
+        get { double mine = PrefNum("subplacesNew", -1); var cfg = Config(); return mine >= 0 ? mine == 1 : cfg != null && On(cfg, "subplaces", false); }
+        set { SetPref("subplacesNew", value ? 1 : 0); var cfg = Config(); if (cfg != null) { cfg["subplaces"] = value; Save(P("config.json"), Json.Serialize(cfg)); } }
+    }
     // Roblarx: a change made here waits in "keepDaysNew" until Roblarx has taken it over
     public static int KeepDays
     {
@@ -794,6 +800,7 @@ static class Helper
             var c = cfg as Dictionary<string, object>;
             if (newDays >= 0 && c != null && c.TryGetValue("keepDays", out kd) && kd != null && Convert.ToInt32(kd) == (int)newDays) { newDays = -1; } // Roblarx has it now
             else if (newDays >= 0 && c != null) c["keepDays"] = (int)newDays;
+            double sub = PrefNum("subplacesNew", -1); if (sub >= 0 && c != null) { if (On(c, "subplaces", false) == (sub == 1)) SetPref("subplacesNew", -1); else c["subplaces"] = sub == 1; } // taken over / not yet
             Save(P("config.json"), Json.Serialize(cfg)); if (newDays < 0 && PrefNum("keepDaysNew", -1) >= 0) SetPref("keepDaysNew", -1);
         }
         var undo = msg.TryGetValue("undo", out rows) ? rows as System.Collections.ArrayList : null; if (undo != null && undo.Count > 0) Undo(undo); // first what's gone, then what's new
@@ -812,6 +819,6 @@ static class Helper
             if (acks) { batch = Now() + "-" + events.Count; File.WriteAllText(note, batch); } else File.Delete(taking); // an older Roblarx can't say "got it"
         }, "events");
         Dictionary<string, object> st = null; try { st = Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(P("status.json"))); } catch { }
-        return new Dictionary<string, object> { { "events", events }, { "batch", batch }, { "clocks", Clocks() }, { "loggedIn", HasLogin }, { "status", st }, { "version", Build.AppVersion }, { "paused", File.Exists(P("paused")) }, { "took", took }, { "notifies", SendsAll }, { "everyone", Pref("activityEveryone", false) }, { "keepDays", newDays } };
+        return new Dictionary<string, object> { { "events", events }, { "batch", batch }, { "clocks", Clocks() }, { "subplaces", PrefNum("subplacesNew", -1) }, { "loggedIn", HasLogin }, { "status", st }, { "version", Build.AppVersion }, { "paused", File.Exists(P("paused")) }, { "took", took }, { "notifies", SendsAll }, { "everyone", Pref("activityEveryone", false) }, { "keepDays", newDays } };
     }
 }
