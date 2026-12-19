@@ -8,13 +8,11 @@
 - **Move or hide** sections of your home page.
 - **Bye, ads.** The big banner and sponsored games are gone.
 
-## 🎮 Play together
-- **Jump in faster.** Hover a friend to see the game they're in, and join with one click.
-- **Know before you hop in.** It tells you if they're in a lobby or an AFK world, so you don't join an empty chat.
-- **The bell 🔔** Hover a friend's picture and click the little bell. You'll get a notification when they hop on, so you can team up. It's off for
-  everyone until you click it, and one more click turns it off again.
-- **Your friends list, your way.** Drag, pin and search it.
-- **Catch up later.** A short activity log, handy for finding your next game to play together.
+## ⚡ Quality of life
+- **Settings work live.** Change something and it's just there, no refresh.
+- **Fewer clicks.** Hover a friend to see their game, and join with one click.
+- **A list that's actually useful.** Drag, pin and search your friends.
+- **Friend activity, if you want it.** Click the bell on someone to get a notification when they hop on, or check the short activity log.
 
 Not feeling a feature? Everything has an off switch.
 
