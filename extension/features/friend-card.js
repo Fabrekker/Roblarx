@@ -49,7 +49,7 @@
             const played = kind === "game" ? L.playText(d.play, Date.now()) : "";
             const before = d.play && d.play.last, seen = kind === "offline" && d.play && d.play.o;
             const was = kind !== "game" && before && Date.now() - before.end < 7 * 86_400_000 ? before : null; // their last session, up to a week back
-            const now = JSON.stringify([id, p, d.play && d.play.sub, g || 0, played, d.also, was, seen, d.lastWith]);
+            const now = JSON.stringify([id, p, d.sign, d.sign && Math.round((Date.now() - d.sign.t) / 60_000), d.play && d.play.sub, g || 0, played, d.also, was, seen, d.lastWith]);
             if (now === sig && !card.hidden) return place(!!uni); // nothing new: leave it alone
             sig = now;
             const people = list => el("div", { class: "roblarx-gc-people" },
@@ -100,11 +100,11 @@
                         : [
                             el("div", { class: "roblarx-gc-title", text: name }),
                             d.friend.name ? el("div", { class: "roblarx-gc-by", text: `@${d.friend.name}` }) : null,
-                            el("div", { class: "roblarx-gc-by", text: kind === "game" ? "In a game (they keep which one private)" : L.presenceText(p) }),
+                            d.sign ? el("div", { class: "roblarx-gc-fake" }, el("b", { text: "Fake Offline" }), el("span", { text: L.signText(name, d.sign, Date.now()) })) : el("div", { class: "roblarx-gc-by", text: kind === "game" ? "In a game (they keep which one private)" : L.presenceText(p) }),
                             // what Roblarx saw last time (Roblox itself keeps no history)
                             was || seen ? el("div", { class: "roblarx-gc-here" },
                                 was ? row("Last Played:", lastGame(was)) : null,
-                                was && L.playText(was, was.end) ? row("In-game Time:", L.playText(was, was.end)) : null,
+                                was && L.playText(was, was.end) ? row("They Played:", L.playText(was, was.end)) : null,
                                 was && d.lastWith.length ? row("Played With:", people(d.lastWith)) : null,
                                 seen ? row("Last Seen:", L.whenText(seen, Date.now())) : was && kind === "offline" ? row("Last Seen:", L.whenText(was.end, Date.now())) : null) : null,
                         ],

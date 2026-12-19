@@ -50,7 +50,7 @@
             const want = ids || st.friends.map(f => f.id);
             if (!want.length) return;
             const now = await R.api.presence(want, kind === "live" && want.length <= 50);
-            Object.assign(st.presence, now);
+            Object.assign(st.presence, now); signsNow();
             // Play time is kept by background.js, which also watches when no Roblox tab is open
             try { chrome.runtime.sendMessage({ type: "presence", me: st.me.id, presence: now })?.catch?.(() => { }); } catch { /* Roblarx was just updated */ }
             if (kind) R.stats.bump(kind);
@@ -74,6 +74,7 @@
             st.order = ((await R.store.get(orderKey())) || []).map(String);
             st.alerts = ((await R.store.get(alertsKey())) || []).map(String);
             st.play = (await R.store.get(playKey())) || {};
+            signs = (await R.store.get(signKey())) || {};
             const last = await R.store.get(`status:${st.me.id}`); // what the background saw a moment ago: shown right away
             if (last && Date.now() - last.at < 10 * 60_000) st.presence = { ...last.map };
             chrome.storage.local.remove(`seen:${st.me.id}`); // play times from 0.4.0 (they only counted while a tab was open)
@@ -110,6 +111,30 @@
                 if (c) return chrome.runtime.sendMessage({ type: "clue", me: st.me.id, id, t: e.t, c });
             }).catch(() => { });
         }
+
+        // Pinned people only. Offline on Roblox: their newest badge may show they're on anyway. At most every 2 minutes each
+        // Once there's proof it stays with them until Roblox really shows them online again; a newer badge updates it
+        let signs = {}; const signAsked = {}, signKey = () => `fake:${st.me.id}`;
+        function lookForSign(id) {
+            if (!st.order.includes(String(id)) || L.presenceKind(st.presence[id]) !== "offline" || !st.presence[id] || !st.play[id] || Date.now() - (signAsked[id] || 0) < 120_000) return;
+            signAsked[id] = Date.now();
+            R.api.badges(id).then(async b => {
+                const s = L.signOfLife(st.play[id], b, Date.now()), had = signs[id]; if (!s || (had && had.t >= s.t)) return;
+                if (!s.game && s.place) s.game = await R.api.gameOfPlace(s.place).catch(() => "");
+                signs[id] = s; R.store.set(signKey(), signs); refreshCard(); if (!had) redraw();
+            }).catch(() => { });
+        }
+        const signsNow = () => { let gone = false; for (const id of Object.keys(signs)) if (st.presence[id] && L.presenceKind(st.presence[id]) !== "offline") { delete signs[id]; gone = true; } if (gone) R.store.set(signKey(), signs); }; // really online: the tag goes
+        const isFake = id => !!signs[id] && st.order.includes(String(id)) && L.presenceKind(st.presence[id]) === "offline";
+        const statusOf = id => (isFake(id) ? "Fake Offline" : L.presenceText(st.presence[id]));
+        // They're looked at by themselves: one person every 20 seconds, only while you're on this page
+        let nextSign = 0;
+        const signTimer = setInterval(() => {
+            if (document.visibilityState !== "visible" || !st.me) return;
+            const who = st.order.slice(0, 30).filter(id => st.presence[id] && L.presenceKind(st.presence[id]) === "offline" && Date.now() - (signAsked[id] || 0) > 5 * 60_000);
+            if (who.length) lookForSign(who[nextSign++ % who.length]);
+        }, 20_000);
+        cleanups.push(() => clearInterval(signTimer));
 
         // ---------- Updates: live first, a backup check on a timer ----------
         let backupTimer, liveTimer, liveIds = new Set(), friendsTimer;
@@ -206,9 +231,9 @@
                 get(id) {
                     const friend = friendOf(id);
                     if (!friend) return null;
-                    lookForClue(id);
+                    lookForClue(id); lookForSign(id);
                     return {
-                        friend, presence: st.presence[id], play: st.play[id],
+                        friend, presence: st.presence[id], play: st.play[id], sign: isFake(id) ? signs[id] : null,
                         lastWith: ((st.play[id] && st.play[id].last && st.play[id].last.w) || []).map(friendOf).filter(Boolean).map(f => ({ id: f.id, name: f.displayName || f.name, username: f.name, head: st.heads[f.id] })),
                         // connections in there with them: same server first, then the same game in another server
                         also: [L.alsoThere(st.friends, st.presence, id), L.alsoPlaying(st.friends, st.presence, id)].flatMap((list, i) => list.map(f => ({ id: f.id, name: f.displayName || f.name, username: f.name, head: st.heads[f.id], far: i === 1 }))),
@@ -323,7 +348,7 @@
                 };
                 const end = drop => {
                     cancelAnimationFrame(frame);
-                    for (const [n, f] of [["pointermove", move], ["pointerup", up], ["pointercancel", stop], ["blur", stop]]) removeEventListener(n, f, true);
+                    for (const [n, f] of [["pointermove", move], ["pointerup", up], ["pointercancel", stop], ["blur", away]]) removeEventListener(n, f, true);
                     removeEventListener("keydown", key, true); removeEventListener("wheel", wheel, true); document.removeEventListener("selectstart", noSelect, true);
                     if (!dragId) return; // just a click
                     const id = dragId, ids = shown.map(f => f.id);
@@ -335,16 +360,17 @@
                     if (drop && over) saveOrder(L.moveTo(ids, st.order, id, at)); else redraw();
                 };
                 const up = ev => { if (ev.pointerId !== e.pointerId) return; x = ev.clientX; y = ev.clientY; if (dragId) over = y > area.top - 60 && y < area.bottom + 60; end(true); };
+                const away = ev => { if (ev.target === window) end(false); }; // you switched to another window. Not: some box on the page (chat, search) losing its focus, which happens on every click
                 const stop = () => end(false), noSelect = ev => ev.preventDefault();
                 const key = ev => { if (ev.key === "Escape" && dragId) { ev.preventDefault(); ev.stopPropagation(); end(false); } };
                 const wheel = ev => { if (dragId) track.scrollLeft += ev.deltaY || ev.deltaX; }; // the mouse wheel moves the row while you hold someone
-                for (const [n, f] of [["pointermove", move], ["pointerup", up], ["pointercancel", stop], ["blur", stop]]) addEventListener(n, f, true);
+                for (const [n, f] of [["pointermove", move], ["pointerup", up], ["pointercancel", stop], ["blur", away]]) addEventListener(n, f, true);
                 addEventListener("keydown", key, true); addEventListener("wheel", wheel, { capture: true, passive: true }); document.addEventListener("selectstart", noSelect, true);
             });
 
             function tile(f, arranged, canDrag) {
                 const p = st.presence[f.id], kind = L.presenceKind(p), name = f.displayName || f.name || "Unknown", head = st.heads[f.id], noCard = cfg().gameCard === false, word = cfg().pinStyle === "word";
-                const status = cfg().showStatus ? L.presenceText(p) : "";
+                const status = cfg().showStatus ? statusOf(f.id) : "";
                 let t = tiles.get(f.id);
                 const belled = st.alerts.includes(f.id), bells = bellOn();
                 const sig = [name, f.name, head, arranged, noCard, word, kind, status, canDrag, belled, bells].join("\n");
@@ -353,7 +379,7 @@
                 t.sig = sig;
                 t.node.className = `roblarx-tile is-${kind}${t.node.classList.contains("is-open") ? " is-open" : ""}`;
                 const look = [name, f.name, head, arranged, noCard, word, !!status, belled, bells].join("\n");
-                if (t.look === look) { if (status) t.node.querySelector(".roblarx-status").textContent = status; return t.node; }
+                if (t.look === look) { if (status) { const s = t.node.querySelector(".roblarx-status"); s.textContent = status; s.classList.toggle("is-fake", status === "Fake Offline"); } return t.node; }
                 t.look = look;
                 t.node.replaceChildren(...[
                     el("a", { href: `https://www.roblox.com/users/${f.id}/profile`, draggable: "false", title: noCard && f.name ? `@${f.name}` : null },
@@ -361,7 +387,7 @@
                             head ? el("img", { src: head, alt: "", draggable: "false", decoding: "async" }) : el("span", { class: "roblarx-initials", style: initialsColor(f.id), text: name.slice(0, 2).toUpperCase() }),
                             el("span", { class: "roblarx-dot" })),
                         el("div", { class: "roblarx-name" }, arranged ? el("span", { class: "roblarx-pin", title: "Pinned" }) : null, name),
-                        status ? el("div", { class: "roblarx-status", text: status }) : null),
+                        status ? el("div", { class: `roblarx-status ${status === "Fake Offline" ? "is-fake" : ""}`, text: status }) : null),
                     el("button", {
                         class: `roblarx-pinbtn ${word ? "" : "is-icon"} ${arranged ? "is-on" : ""}`, type: "button",
                         text: word ? (arranged ? "Unpin" : "Pin") : null, title: word ? null : arranged ? "Unpin" : "Pin", "aria-label": `${arranged ? "Unpin" : "Pin"} ${name}`,
@@ -430,7 +456,7 @@
                 if (!line) line = [...card.querySelectorAll("div, span, p")].find(e => !e.children.length && !e.closest(".roblarx-cardpin") && STATUS.test(e.textContent.trim()));
                 if (!line || !p) return;
                 if (!line.dataset.roblarxStatus) line.dataset.roblarxStatus = line.textContent; // Roblox's own text, to put back
-                line.textContent = on ? L.presenceText(p) : line.dataset.roblarxStatus;
+                line.textContent = on ? statusOf(id) : line.dataset.roblarxStatus;
                 line.classList.toggle("roblarx-cardstatus", on);
                 line.dataset.kind = kind;
             }

@@ -235,3 +235,7 @@
 .roblarx-gc-gamelink:hover .roblarx-gc-title { text-decoration: underline; }
 .roblarx-gc-sub { margin: 1px 0 3px; font-size: 12.5px; font-weight: 600; color: var(--rx-muted); overflow-wrap: anywhere; } /* "Sub-place: AFK World", right under the game's name */
 .roblarx-alert-place { display: block; color: var(--rx-muted); font-size: 12px; }
+/* "Fake Offline": a badge says they're on anyway */
+.roblarx-gc-fake { display: grid; gap: 4px; justify-items: start; margin: 4px 0 2px; font-size: 13px; line-height: 1.4; color: var(--rx-muted); }
+.roblarx-gc-fake b { padding: 2px 9px; border-radius: 999px; font-size: 12px; color: #ffb84d; background: color-mix(in srgb, #ffb84d 16%, transparent); }
+.roblarx-status.is-fake { color: #ffb84d; }

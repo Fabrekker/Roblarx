@@ -114,12 +114,12 @@
             const moveAt = ev => { if (ev.pointerId === e.pointerId) y = ev.clientY; };
             const end = save => {
                 cancelAnimationFrame(frame); dragging = false;
-                removeEventListener("pointermove", moveAt, true); removeEventListener("pointerup", up, true); removeEventListener("pointercancel", stop, true); removeEventListener("blur", stop, true); removeEventListener("keydown", keyed, true);
+                removeEventListener("pointermove", moveAt, true); removeEventListener("pointerup", up, true); removeEventListener("pointercancel", stop, true); removeEventListener("blur", away, true); removeEventListener("keydown", keyed, true);
                 line.remove(); me.node.classList.remove("is-dragging"); document.documentElement.style.cursor = "";
                 if (save && to !== null) move(key, to); else if (missed) apply();
             };
-            const up = ev => { if (ev.pointerId === e.pointerId) end(true); }, stop = () => end(false), keyed = ev => { if (ev.key === "Escape") { ev.preventDefault(); end(false); } };
-            addEventListener("pointermove", moveAt, true); addEventListener("pointerup", up, true); addEventListener("pointercancel", stop, true); addEventListener("blur", stop, true); addEventListener("keydown", keyed, true);
+            const up = ev => { if (ev.pointerId === e.pointerId) end(true); }, stop = () => end(false), away = ev => { if (ev.target === window) end(false); } /* only when you switch to another window */, keyed = ev => { if (ev.key === "Escape") { ev.preventDefault(); end(false); } };
+            addEventListener("pointermove", moveAt, true); addEventListener("pointerup", up, true); addEventListener("pointercancel", stop, true); addEventListener("blur", away, true); addEventListener("keydown", keyed, true);
             measure(); step(last);
         }
         let bar = null;

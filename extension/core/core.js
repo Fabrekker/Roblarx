@@ -141,8 +141,9 @@
             const list = ((await R.request(`${base}?limit=10&sortOrder=Desc`, {}, true)).data || []).filter(b => b.awarder);
             if (!list.length) return [];
             const dates = new Map(((await R.request(`${base}/awarded-dates?badgeIds=${list.map(b => Number(b.id)).join(",")}`, {}, true)).data || []).map(x => [String(x.badgeId), x.awardedDate]));
-            return list.map(b => ({ place: b.awarder.id, at: dates.get(String(b.id)) })).filter(b => b.at).sort((x, y) => new Date(y.at) - new Date(x.at));
+            return list.map(b => ({ place: b.awarder.id, name: b.name || "", game: (b.awardingUniverse && b.awardingUniverse.name) || "", at: dates.get(String(b.id)) })).filter(b => b.at).sort((x, y) => new Date(y.at) - new Date(x.at));
         },
+        async gameOfPlace(place) { const u = await R.request(`https://apis.roblox.com/universes/v1/places/${Number(place)}/universe`, {}, true); const g = u && u.universeId ? await R.api.game(u.universeId) : null; return g ? g.name : ""; },
         presence: (ids, first) => globalThis.RoblarxNet.presence(ids, first),
         async headshots(ids) {
             const out = {};

@@ -66,15 +66,18 @@
             { id: "ads", tab: "website", label: "Hide ads", hint: "The big banner on Home, sponsored games and other ad spots", group: "general", toggle: "noAds", default: true,
                 settings: [{ key: "keepSponsored", type: "toggle", label: "Keep sponsored games", hint: "Small sponsored game tiles stay; the big banner and other ads still go", default: false }],
                 info: ["Hides: the Home banner, the side-menu promo and sponsored games (\"Ad\" / \"Sponsored\") on Home and in search.","Keep the small ones: turn on \"Keep sponsored games\".","Safe: it only hides them on your screen. Nothing is sent to Roblox."] },
-            { id: "activity", tab: "website", label: "Activity log", hint: "What your friends did: games, who with, when", group: "general", toggle: "activityLog", default: true, extra: "activity" },
+            { id: "activity", tab: "website", label: "Activity log", hint: "What your friends did, and how long it's kept", group: "general", toggle: "activityLog", default: true, extra: "activity",
+                settings: [{ own: true, key: "keepDays", type: "number", label: "Delete data after", unit: "days", hint: "0 = indefinite (never deleted)", default: 3, min: 0, max: 3650 }], // own: the page draws this one itself, next to the list
+                info: ["What: friends' past play sessions (for stats and offline details) and the Activity log. The helper follows the same number.", "Not touched: your settings, pins, colors and layout are never deleted by this.", "0 = indefinite: kept until you change this (browsers still limit how much an extension can store, so there is a very high safety cap).", "Kept: on your PC only, in your browser's storage. Never uploaded."] },
             { id: "site", tab: "website", label: "Theme the whole website", hint: "Your theme colors Roblox too (pick one in Look)", group: "general", toggle: "site", default: true },
             {
                 id: "alerts", tab: "settings", label: "Notifications", hint: "When people you pick join a game or get on",
-                info: ["Speed: live while a Roblox tab is open, otherwise about every 5 seconds.","Browser closed: turn on \"Keep running when Brave is closed\" or use the Helper.","Windows notifications: on by default, also while you're on Roblox (the helper sends them when the browser is closed). \"Catch me up\" is an extra."],
+                info: ["Speed: live while a Roblox tab is open, otherwise about every 5 seconds.","Browser closed: turn on \"Keep running when your browser is closed\" or use the Helper.","Windows notifications: on by default, also while you're on Roblox (the helper sends them when the browser is closed). \"Catch me up\" is an extra."],
                 group: "alerts", toggle: "enabled", default: true,
                 settings: [
                     { key: "game", type: "toggle", label: "Joins a game", default: true },
                     { key: "online", type: "toggle", label: "Comes online", hint: "Off = only when they join a game", default: true },
+                    { key: "subplaces", type: "toggle", label: "Switches sub-places", hint: "Moves to another part of their game, like a boss arena (never AFK worlds)", default: false },
                     { key: "page", type: "toggle", label: "While I'm on Roblox", hint: "A card at the top, only for what happens right then", default: true },
                     { key: "catchup", type: "toggle", label: "Catch me up", hint: "When you open Roblox: one card with who got on while you were away", default: false },
                     { key: "windows", type: "toggle", label: "Windows notifications", hint: "A Windows popup too, even while you're on Roblox", default: true },
@@ -82,19 +85,14 @@
                 extra: "alertPeople",
             },
             {
-                id: "tray", tab: "settings", label: "Keep running when Brave is closed", hint: "Notifications keep coming, like Steam",
-                info: ["What: closing Brave's windows leaves it running quietly in the system tray, so notifications keep coming.","Cost: a little memory, almost no CPU. Quit fully: right-click the Brave icon in the system tray > Exit.","Also needed: Brave Settings > System > \"Continue running background apps when Brave is closed\".","Less memory: use the Helper instead (needs your login)."],
+                id: "tray", tab: "settings", label: "Keep running when your browser is closed", hint: "Notifications keep coming, like Steam",
+                info: ["What: closing your browser's windows leaves it running quietly in the system tray, so notifications keep coming.","Cost: a little memory, almost no CPU. Quit fully: right-click your browser's icon in the system tray > Exit.","Also needed: your browser's Settings > System > \"Continue running background apps\".","Less memory: use the Helper instead (needs your login)."],
                 group: "general", toggle: "tray", default: false, permission: "background",
             },
             {
                 id: "helper", tab: "settings", label: "Helper program (optional)", hint: "Stats + notifications with the browser closed, using far less memory",
-                info: ["What: a small Windows program (in the Roblarx app) that keeps stats and notifications going with the browser closed, using far less memory.","Your login: you paste it into the app. 100% encrypted with Windows' own encryption and only ever sent to Roblox.","Skeptical? Fair. It's open source, so anyone can read it. No program can protect a login on a PC that already has a virus.","Safe: it only looks things up and never changes your account.","Turn it on: open the Roblarx app > Helper (optional). Get it at github.com/Fabrekker/Roblarx","No login? Use \"Keep running when Brave is closed\" instead. It's the same thing, it just takes more memory, but it's less risky."],
+                info: ["What: a small Windows program (in the Roblarx app) that keeps stats and notifications going with the browser closed, using far less memory.","Your login: you paste it into the app. 100% encrypted with Windows' own encryption and only ever sent to Roblox.","Skeptical? Fair. It's open source, so anyone can read it. No program can protect a login on a PC that already has a virus.","Safe: it only looks things up and never changes your account.","Turn it on: open the Roblarx app > Helper (optional). Get it at github.com/Fabrekker/Roblarx","No login? Use \"Keep running when your browser is closed\" instead. It's the same thing, it just takes more memory, but it's less risky."],
                 status: "helper",
-            },
-            {
-                id: "history", tab: "settings", label: "Activity log settings", hint: "How long play sessions and the log are kept", group: "general", extra: "toActivity",
-                settings: [{ key: "keepDays", type: "number", label: "Delete data after", unit: "days", hint: "0 = indefinite (never deleted)", default: 3, min: 0, max: 3650 }],
-                info: ["What: friends' past play sessions (for stats and offline details) and the Activity log. The helper follows the same number.", "Not touched: your settings, pins, colors and layout are never deleted by this.", "0 = indefinite: kept until you change this (Brave still limits how much an extension can store, so there is a very high safety cap).", "Kept: on your PC only, in your browser's storage. Never uploaded."],
             },
             { id: "pins", tab: "connections", label: "Pin buttons", hint: "A pin on each card (Roblox has its own search there)", group: "friendPins", toggle: "pinButtons", default: true },
         ],

@@ -96,11 +96,24 @@
         if (box) box.disabled = !!blocked;
         const opens = (t.settings && t.settings.length) || t.extra;
         const text = words(t.label, blocked ? `Turn on ${toolOf(t.needs).label} to use this` : t.hint);
-        return el("div", { class: `tool ${isOn(t) ? "" : "off"}` },
+        if (t.id === "tray") setTimeout(() => markOver(document));
+        return el("div", { class: `tool ${isOn(t) ? "" : "off"}`, "data-over": t.id === "tray" ? "tray" : null },
             opens ? el("button", { class: "name", type: "button", onclick: () => go(t.id) }, text) : el("label", { class: "name", for: box ? box.id : null }, text),
             t.info ? infoButton(t.info) : null,
             opens ? el("button", { class: "more", type: "button", "aria-label": `${t.label} settings`, onclick: () => go(t.id) }) : null,
             box);
+    }
+    // With the helper in charge of notifications, the browser's own switches for that do nothing: they're greyed out and say so.
+    // What you had picked stays saved for when you hand it back
+    let helperOver = false; const overNow = async () => { const h = (await store.get("helper")) || {}; return !!(h.present && h.notifies); };
+    overNow().then(v => { helperOver = v; markOver(document); });
+    function markOver(root) {
+        for (const n of root.querySelectorAll("[data-over]")) {
+            const box = n.querySelector("input"), hint = n.querySelector("small"); if (n.dataset.hint === undefined) n.dataset.hint = hint ? hint.textContent : "";
+            if (box) box.disabled = helperOver && !(n.dataset.over === "tray" && box.checked); // "Keep running" left on: you can still switch it off
+            if (hint) hint.textContent = helperOver ? (n.dataset.over === "tray" && box && box.checked ? "Not needed: the helper does this. You can switch it off" : "The helper does this") : n.dataset.hint;
+        }
+        return root;
     }
     function settingRow(group, s) {
         let control;
@@ -113,7 +126,9 @@
         } else if (s.type === "action") { // a button that saves something once (e.g. Reset Home layout)
             control = el("button", { class: "btn small", type: "button", text: s.button, "aria-label": s.label, onclick: async () => { await chrome.storage.local.set(s.store); control.textContent = s.done; setTimeout(() => control.textContent = s.button, 1800); } });
         } else control = toggle(group, s.key, s.label);
-        return el("div", { class: "set" }, el("label", { class: "name", for: control.id || null }, words(s.label, s.hint)), control);
+        const row = el("div", { class: "set", "data-over": group === "alerts" && s.key === "windows" ? "windows" : null }, el("label", { class: "name", for: control.id || null }, words(s.label, s.hint)), control);
+        if (row.dataset.over) setTimeout(() => markOver(row.parentElement || row));
+        return row;
     }
     const subTop = (title, extra) => el("div", { class: "top sub" }, el("button", { class: "back", type: "button", "aria-label": "Back", onclick: () => go("") }), el("h1", { text: title }), extra || null);
 
@@ -163,7 +178,7 @@
     }
 
     async function toolPage(t) {
-        return [subTop(t.label, t.toggle ? toggle(t.group, t.toggle, t.label) : null), (t.settings || []).length ? card(...t.settings.map(s => settingRow(t.group, s))) : null, ...(t.extra === "order" ? await orderPart() : t.extra === "alertPeople" ? await alertPeoplePart() : t.extra === "activity" ? await activityPart() : t.extra === "toActivity" ? [card(el("button", { class: "set linkrow", type: "button", onclick: () => go("activity") }, el("span", { class: "name", text: "Open the Activity log" }), el("span", { class: "more", "aria-hidden": "true" })))] : [])];
+        return [subTop(t.label, t.toggle ? toggle(t.group, t.toggle, t.label) : null), (t.settings || []).some(s => !s.own) ? card(...t.settings.filter(s => !s.own).map(s => settingRow(t.group, s))) : null, ...(t.extra === "order" ? await orderPart() : t.extra === "alertPeople" ? await alertPeoplePart() : t.extra === "activity" ? await activityPart() : [])];
     }
 
     // A game's details from Roblox (picture, creator, playing, likes): public lookups only, cached while the popup is open
@@ -189,8 +204,14 @@
         const belled = new Set(((id && (await store.get(`alerts:${id}`))) || []).map(String));
         // The log can hold thousands of entries. To stay fast: everything that needs the whole log is worked out once, only the
         // rows you can see (and a bit more as you scroll) are made, and there's one hover card that's filled when it opens.
-        const sorted = all.slice().sort((a, b) => b.t - a.t), nextAt = new Map(), later = {};
-        for (const e of sorted) { nextAt.set(e, later[e.id] || 0); later[e.id] = e.t; } // when each entry's person did their next thing
+        let sorted = [], nextAt = new Map();
+        const take = rows => { sorted = L.withoutAfk(rows).slice().sort((a, b) => b.t - a.t); nextAt = new Map(); const later = {}; for (const e of sorted) { nextAt.set(e, later[e.id] || 0); later[e.id] = e.t; } }; // when each entry's person did their next thing
+        take(all);
+        let playing = (id && (await store.get(`play:${id}`))) || {};
+        // AFK Tracker: who's AFK right now, with a clock that runs. Follows Bell / Everyone; gone when nobody is
+        const afkList = el("div", { class: "afklist" }), tracker = card(el("h2", { class: "lab" }, "AFK Tracker"), afkList);
+        const drawAfk = () => { const now = Date.now(), who = L.afkNow(playing, everyone ? [...names.keys()] : [...belled], now); tracker.hidden = !who.length; list.classList.toggle("is-shorter", !!who.length); afkList.replaceChildren(...who.map(a => el("div", { class: "afkrow" }, el("b", { text: names.get(a.id) || "Someone" }), el("span", { text: a.game }), el("time", { "data-t": a.t, "data-exact": a.exact ? "1" : "", title: a.exact ? "AFK since " + clock.format(new Date(a.t)) : "AFK since before Roblarx noticed, so at least this long", text: L.ticking(now - a.t, a.exact) })))); };
+        const beat = setInterval(() => { if (!list.isConnected && started) return clearInterval(beat); started = started || list.isConnected; for (const t of afkList.querySelectorAll("time")) t.textContent = L.ticking(Date.now() - t.dataset.t, t.dataset.exact); }, 1000); let started = false;
         const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }), weekday = new Intl.DateTimeFormat("en-US", { weekday: "long" }), monthDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
         const list = el("div", { class: "actlist" }), tip = el("div", { class: "acttip", role: "tooltip", hidden: true }), STEP = 60;
         let items = [], made = 0, day = "", open = null, over = new WeakMap();
@@ -215,9 +236,13 @@
         };
         const fill = () => {
             const days = settings.general.keepDays ?? 3, from = days > 0 ? Date.now() - days * 86_400_000 : 0; // 0 = indefinite
-            shut(); made = 0; day = ""; over = new WeakMap(); list.scrollTop = 0; list.replaceChildren();
+            drawAfk(); shut(); made = 0; day = ""; over = new WeakMap(); list.scrollTop = 0; list.replaceChildren();
             items = sorted.filter(e => e.t >= from && (everyone || belled.has(String(e.id))) && (!gamesOnly || e.kind === "game")); // newest first; your bell people unless "Everyone"
-            if (!items.length) return list.append(el("p", { class: "say small", text: everyone ? "Nothing yet. Everyone is written down from the moment you pick this (with Bell, only your bell people are)." : "Nothing from your bell people yet. Put the bell on someone to see them here, or switch to Everyone." }));
+            list.classList.toggle("is-empty", !items.length);
+            if (!items.length) {
+                const bell = everyone || belled.size; // only a line that helps: the log itself is for activity
+                return list.append(el("b", { text: !bell ? "Nobody has the bell yet" : gamesOnly ? "No games yet" : "No activity yet" }), bell ? "" : el("span", { text: "Put the bell on a friend, or pick Everyone" }));
+            }
             more();
         };
         // The hover card floats above the list (never cut off): below the game's name, or above it near the bottom
@@ -244,7 +269,7 @@
         list.addEventListener("focusin", ev => { const g = ev.target.closest(".actgame"); if (g) show(g); });
         list.addEventListener("focusout", shut); list.addEventListener("mouseleave", shut);
         list.addEventListener("scroll", () => { shut(); if (made < items.length && list.scrollTop + list.clientHeight > list.scrollHeight - 300) more(); }, { passive: true });
-        // "Delete data after N days", the same setting as in Settings > Activity log settings (and in the helper)
+        // "Delete data after N days", the same setting as in the helper
         const note = el("small", { text: "0 = indefinite" });
         const keep = el("label", { class: "actdays" }, "Delete data after", el("span", { class: "numbox" }, el("input", { type: "number", min: 0, max: 3650, value: settings.general.keepDays ?? 3, "aria-label": "Delete data after this many days (0 = indefinite)", onchange: async e => {
             const days = Math.max(0, Math.min(3650, Math.round(Number(e.target.value) || 0))); e.target.value = days; settings.general.keepDays = days; save(); fill(); saidSaved(note, savedDays(days));
@@ -258,7 +283,8 @@
         // "Games only": just people joining games (no online / offline / left)
         const games = el("label", { class: "actgames" }, el("input", { type: "checkbox", checked: gamesOnly, onchange: e => { gamesOnly = e.target.checked; saveUi(); fill(); } }), "Games only");
         fill();
-        return [el("div", { class: "acthead" }, who, games), keep, card(list), tip];
+        chrome.storage.onChanged.addListener((ch, area) => { if (area !== "local" || !list.isConnected) return; const pl = ch[`play:${id}`]; if (pl) { playing = pl.newValue || {}; drawAfk(); } const c = ch[`activity:${id}`]; if (!c) return; const at = list.scrollTop; take(c.newValue || []); if (at < 40) fill(); }); // new entries show up while you look
+        return [el("div", { class: "acthead" }, who, games), card(list), tracker, keep, tip];
     }
 
     function lookPart() {
@@ -379,7 +405,7 @@
         const box = el("input", { type: "checkbox", class: "switch", checked: !!(h.present && h.notifies), disabled: !h.present, "aria-label": "Let the helper send Windows notifications", onchange: async () => {
             const want = box.checked, r = await chrome.runtime.sendNativeMessage("com.roblarx.helper", { type: "prefs", overrideBrowser: want }).catch(() => null);
             if (!r || typeof r.notifies !== "boolean") { box.checked = !want; saidSaved(hint, "Couldn't reach the helper. Update it, or open Roblarx once"); return; }
-            box.checked = r.notifies; await store.set("helper", { ...((await store.get("helper")) || {}), notifies: r.notifies }); saidSaved(hint, r.notifies ? "✓ Saved: always the helper" : "✓ Saved: your browser");
+            box.checked = r.notifies; await store.set("helper", { ...((await store.get("helper")) || {}), notifies: r.notifies }); helperOver = r.notifies; markOver(document); saidSaved(hint, r.notifies ? "✓ Saved: always the helper" : "✓ Saved: your browser");
         } });
         const whoRow = card(el("div", { class: "set" }, el("label", { class: "name" }, "Let the helper send them", hint), box));
         return [testRow, whoRow, ...(await alertPeopleRest())];

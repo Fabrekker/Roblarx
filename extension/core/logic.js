@@ -15,6 +15,8 @@
     L.subText = e => (e && e.sub ? `Sub-place: ${e.sub}` : e && e.moved ? "Main place" : "");
     L.NO_NAME = "name not public";
     L.isAfk = sub => /(^|[^a-z])afk/i.test(sub || ""); // AFK worlds make people rejoin again and again
+    L.inAfk = r => !!r && (L.isAfk(r.sub) || L.isAfk(r.n)); // an AFK world, or a game that's called AFK
+    const PASSING = 60_000; // an AFK rejoin often passes through the main place: that's only listed once they've stayed this long
     const RETURN = 10 * 60_000; // back within this = they never really left
     const RANK = { game: 0, studio: 1, online: 1, offline: 2 };
     L.presenceText = p => {
@@ -152,7 +154,7 @@
     //    c = a badge they earned in it (see badgeClue) narrow it down
     //  - a hiccup of up to 3 min (rejoining, Roblox answering oddly) doesn't restart the clock
     //  - nobody was checking for a while (browser closed): only the same server counts as still the same session
-    const GAP = 6 * 60_000, HICCUP = 3 * 60_000;
+    const GAP = 6 * 60_000, HICCUP = 3 * 60_000, SAME = 30 * 60_000;
     // Also kept: n = the game's name, w = connections seen in the same server, last = their previous session (game, time,
     // who with, when it ended), v = their last status, o = when we saw them go offline.
     L.trackPlaying = function (before, presence, now, keepDays = 30) {
@@ -164,10 +166,16 @@
             const old = out[id], recent = !!old && now - old.s <= GAP, kind = L.presenceKind(p);
             const keep = old ? { last: old.last, h: old.h && keepDays > 0 ? old.h.filter(x => now - x.end < keepDays * 86_400_000) : undefined, o: kind === "offline" ? (old.o || (old.v && old.v !== "offline" && recent ? now : 0)) : 0 } : {};
             // Left an AFK world: remembered for a moment, because most of the time it's only the rejoin (often by way of the main place)
-            const inGame = kind === "game" ? String(p.universeId || p.rootPlaceId || p.placeId || "hidden") : "", oldAfk = old && old.v === "game" && L.isAfk(old.sub);
-            let afk = oldAfk ? { k: old.k, sub: old.sub, t: now } : old && old.afk && now - old.afk.t < RETURN ? old.afk : null;
+            const inGame = kind === "game" ? String(p.universeId || p.rootPlaceId || p.placeId || "hidden") : "", oldAfk = old && old.v === "game" && L.inAfk(old);
+            let afk = oldAfk ? { k: old.k, sub: old.sub || "", t: now, af: old.af, afx: old.afx } : old && old.afk && now - old.afk.t < RETURN ? old.afk : null;
             if (afk && inGame && inGame !== afk.k) afk = null; // another game: that's a real switch
-            const setAfk = () => { const r = out[id]; if (afk && !(r.v === "game" && r.sub === afk.sub)) r.afk = afk; else delete r.afk; };
+            const setAfk = () => { const r = out[id]; if (afk && !(r.v === "game" && r.k === afk.k && (r.sub || "") === afk.sub)) r.afk = afk; else delete r.afk;
+                // ra = since when they're really playing, after being AFK in this same game
+                if (r.v === "game" && L.inAfk(r)) delete r.ra; else if (r.v === "game" && afk && (oldAfk || old.v !== "game")) r.ra = now;
+                // AFK since when (af), through every rejoin. afx = we saw it start; otherwise it's at least this long
+                if (r.v !== "game" || !L.inAfk(r)) { delete r.af; delete r.afx; return; }
+                const same = afk && afk.k === r.k; r.af = (same && afk.af) || now; r.afx = same ? (afk.af ? afk.afx || 0 : 0) : recent ? 1 : 0;
+            };
             if (!keep.last) delete keep.last; if (!keep.o) delete keep.o; if (!keep.h || !keep.h.length) delete keep.h;
             if (kind !== "game") {
                 if (old && old.k && recent && (!old.a || now - old.a <= HICCUP)) {
@@ -176,13 +184,14 @@
                 } else {
                     if (!old || old.k || old.v !== kind) changed = true;
                     out[id] = { k: "", s: now, v: kind, ...keep };
+                    if (kind === "offline" && !out[id].o) out[id].fo = old && old.v === "offline" && old.fo && recent ? old.fo : now; // offline since we first looked
                     if (old && old.k) { // the session that just ended
                         out[id].last = { k: old.k, pl: old.pl || "", n: old.n || "", t: old.t, x: old.x || 0, f: old.f, c: old.c, end: old.a || old.s, w: old.w || [] };
                         // Activity history (Settings): past sessions, for stats; off = 0 days
                         const h = (old.h || []).concat(keepDays > 0 ? [out[id].last] : []).filter(x => now - x.end < keepDays * 86_400_000).slice(-20);
                         if (h.length) out[id].h = h; else delete out[id].h;
                         if (kind === "offline" && !out[id].o) out[id].o = old.a || now;
-                        if (old.sub) out[id].last.sub = old.sub; if (old.pp) out[id].last.pp = old.pp;
+                        if (old.sub) out[id].last.sub = old.sub; if (old.pp) out[id].last.pp = old.pp; if (old.ra) out[id].last.ra = old.ra;
                     }
                 }
                 setAfk();
@@ -193,7 +202,7 @@
             // which place of the game (pp) and, when it's a sub-place, its name (sub)
             const pp = String(p.placeId || ""), sub = L.inSubPlace(p) ? p.sub || (old && old.pp === pp && old.sub) || L.NO_NAME : "", where = { ...(pp ? { pp } : {}), ...(sub ? { sub } : {}) }; // pp missing = which place wasn't known (an older version, or the helper's short note)
             if (old && (old.sub || "") !== sub) changed = true;
-            if (old && old.k === k && (recent || (g && old.g === g))) {
+            if (old && old.k === k && (recent || (g && old.g === g) || now - old.s <= SAME)) { // same game as before a pause in looking: still the same session, even on another server (it used to start over)
                 const w = [...new Set([...(old.w || []), ...mates])].slice(0, 12);
                 if (old.g !== g || old.a || w.length !== (old.w || []).length) changed = true;
                 out[id] = { ...old, k, g, s: now, v: kind, n: n || old.n || "", w, pl: String(p.rootPlaceId || p.placeId || old.pl || "") };
@@ -254,7 +263,14 @@
             // Follows your switches: both on + straight from offline into a game = one "is on, playing <game>";
             // game only = "joined <game>"; online only = "is online"
             const game = opts.game !== false, online = opts.online !== false, fromOff = b.v === "offline" && !wasBlip(b, now);
-            if (a.v === "game" && stillIn(b, a, now)) continue;
+            if (a.v === "game" && stillIn(b, a, now)) { // "Switches sub-places" (off unless turned on): moved to another part of the same game
+                const was = b.k === a.k ? b : b.last;
+                if (opts.subplaces === true && b.v === "game" && was.pp && (a.sub || "") !== (was.sub || "") && !L.inAfk(a) && !(L.inAfk(was) && !a.sub)) out.push({ id, kind: "game", game: a.n || "", moved: true, ...(a.sub ? { sub: a.sub } : {}), on: false });
+                continue;
+            }
+            // AFK worlds never notify. Neither does the main place of a game they were only AFK in: that's the rejoin passing through
+            if (a.v === "game" && (L.inAfk(a) || (!a.sub && b.last && b.last.k === a.k && L.inAfk(b.last)))) continue;
+            if (a.v !== "game" && b.last && L.inAfk(b.last) && now - b.last.end < 3 * RETURN) continue; // back online for a moment, on the way into the AFK world again
             // "joined Ari in <game>": a friend who was already in that same server
             const host = a.v === "game" && a.g ? (a.w || []).find(m => m !== id && before && before[m] && before[m].v === "game" && before[m].g === a.g) : null;
             if (a.v === "game" && b.v !== "game" && game) out.push({ id, kind: "game", game: a.n || "", ...(a.sub ? { sub: a.sub } : {}), on: fromOff && online, ...(host ? { with: String(host) } : {}) });
@@ -268,15 +284,24 @@
         for (const [id, a] of Object.entries(after || {})) {
             const b = before && before[id]; if (!a || !b || !b.v || !a.v) continue;
             const same = a.v === "game" && stillIn(b, a, now), was = !same ? "" : (b.k === a.k ? b.sub : b.last.sub) || "", knew = same && !!(b.k === a.k ? b.pp : b.last.pp), moved = knew && (a.sub || "") !== was; // moved = another place of the same game (only when their last place was known: just finding out isn't moving)
-            if (same && moved && b.afk && b.afk.k === a.k && b.afk.sub === a.sub) { out.push({ t: now, id, kind: "back", since: b.afk.t }); continue; } // the AFK world made them rejoin: they never really left it
+            // AFK worlds are never listed (they aren't playing), and what led there goes too. Came from a real game: only that they left it
+            if (a.v === "game" && L.inAfk(a)) {
+                if (b.v === "game" && b.k !== a.k) { if (!L.inAfk(b)) out.push({ t: now, id, kind: "left" }); } else if (b.v !== "game" || moved) out.push({ t: now, id, kind: "back", afk: a.k, ...(b.afk && b.afk.k === a.k ? { since: b.afk.t } : {}) });
+                continue;
+            }
+            // Came out of an AFK world: most of the time it's the rejoin, so this is only shown once it turns out to be real
+            const fromAfk = (b.v === "game" && L.inAfk(b)) || (!!b.afk && now - b.afk.t < RETURN);
+            if (fromAfk && a.v === "online") { if (b.v === "offline") out.push({ t: now, id, kind: "back", from: "offline" }); continue; }
+            if (fromAfk && a.v === "offline") continue; // AFK, then gone: they never did anything
+            const passing = fromAfk && a.v === "game" && !a.sub && (b.k === a.k || (b.last && b.last.k === a.k) || (b.afk && b.afk.k === a.k)) ? { wait: PASSING } : {};
             if (same && moved && b.v !== "game") out.push({ t: now, id, kind: "back" }); // dropped out, then came back somewhere else in the game: only where they are now counts
             if (same && !moved) { if (b.v !== "game") out.push({ t: now, id, kind: "back" }); } // "back" isn't shown: it takes back the "left" from a moment ago
             else if (a.v === "game" && (b.v !== "game" || b.g !== a.g || moved)) {
                 const host = a.g ? (a.w || []).find(m => m !== id && before[m] && before[m].v === "game" && before[m].g === a.g) : null;
-                out.push({ t: now, id, kind: "game", game: a.n || "", pl: a.pl || "", k: a.k || "", on: b.v === "offline" && !wasBlip(b, now), ...(a.sub ? { sub: a.sub } : {}), ...(moved ? { moved: true } : {}), ...(host ? { with: String(host) } : {}) });
+                out.push({ t: now, id, kind: "game", game: a.n || "", pl: a.pl || "", k: a.k || "", on: b.v === "offline" && !wasBlip(b, now), ...(a.sub ? { sub: a.sub } : {}), ...(moved ? { moved: true } : {}), ...passing, ...(host ? { with: String(host) } : {}) });
             } else if (b.v === "game" && a.v === "online") out.push({ t: now, id, kind: "left" });
             else if (b.v === "offline" && a.v === "online") out.push(wasBlip(b, now) ? { t: now, id, kind: "back", from: "offline" } : { t: now, id, kind: "online" });
-            else if (b.v !== "offline" && a.v === "offline") out.push({ t: now, id, kind: "offline" });
+            else if (b.v !== "offline" && a.v === "offline") { const l = b.k ? b : b.last; out.push({ t: now, id, kind: "offline", ...(l && L.inAfk(l) ? { idle: l.end || b.a || now } : {}) }); } // idle = all they did before this was being AFK, until then
             else if (a.v === "studio" && b.v !== "studio") out.push({ t: now, id, kind: "studio" });
         }
         return out;
@@ -286,23 +311,78 @@
     L.addActivity = function (list, entries) {
         let out = list || [];
         for (const e of entries || []) {
-            // Got on and went from the main place straight to the AFK world: one entry that names it, not two (u = when it was updated)
-            const prev = e.moved && L.isAfk(e.sub) ? out.filter(x => x.id === e.id).sort((a, b) => b.t - a.t)[0] : null;
-            if (prev && prev.kind === "game" && prev.k === e.k && !prev.sub && !prev.moved && e.t - prev.t < 3 * 60_000) { out = out.map(x => (x === prev ? { ...x, sub: e.sub, u: e.t } : x)); continue; }
+            if (e.afk && e.since) out = out.filter(x => !(x.id === e.id && x.t >= e.since && !(x.kind === "game" && x.sub && !L.isAfk(x.sub)) && !(x.kind === "game" && x.wait && e.t - x.t >= x.wait))); // the whole rejoin; really played the main game in between = stays
+            if (e.afk) {
+                out = out.filter(x => !(x.id === e.id && x.kind === "game" && x.k === e.afk && !x.sub && e.t - x.t < PASSING)); // got on, main place, straight to the AFK world: never mind
+                const l = out.reduce((a, x) => (x.id === e.id && (!a || x.t >= a.t) ? x : a), null);
+                if (l && l.kind === "game" && l.k === e.afk && !L.isAfk(l.sub)) { out = out.concat({ t: e.t, id: e.id, kind: "left", ...(l.bell !== undefined ? { bell: l.bell } : {}) }); continue; } // they were playing until now
+            }
+            if (e.idle) { // after being AFK, "went offline" only counts if the log says they got on since
+                const l = out.reduce((a, x) => (x.id === e.id && (!a || x.t >= a.t) ? x : a), null), { idle, ...plain } = e;
+                if (l && l.t > idle && (l.kind === "online" || l.kind === "studio")) out = out.concat(plain);
+                continue;
+            }
             if (e.kind === "back") {
-                if (e.since) { out = out.filter(x => !(x.id === e.id && x.t >= e.since)); continue; }
+                if (e.since) { out = out.filter(x => !(x.id === e.id && x.t >= e.since && !(x.kind === "game" && x.sub))); continue; } // another real sub-place in between stays listed
                 const lastGame = out.reduce((t, x) => (x.id === e.id && x.kind === "game" && x.t > t ? x.t : t), 0);
                 out = out.filter(x => !(x.id === e.id && e.t - x.t < RETURN && (e.from ? x.kind === "offline" : x.kind !== "game" && x.t > lastGame)));
             } else if (!(e.moved && out.some(x => x.id === e.id && x.kind === "game" && x.k === e.k && (x.sub || "") === (e.sub || "") && e.t - x.t < 30 * 60_000))) out = out.concat(e);
         }
         return out;
     };
+    // "Everyone" was just picked: what they played before that, from the play times that are kept anyway (no extra lookups).
+    // Only starts we saw happen; nothing that's in the log already
+    L.sessionsToLog = function (play, have, from) {
+        const out = [], mine = {}, near = 5 * 60_000; for (const e of have || []) (mine[e.id] = mine[e.id] || []).push(e);
+        for (const [id, r] of Object.entries(play || {})) {
+            const all = [...(r.h || []), ...(r.last && !(r.h || []).some(h => h.end === r.last.end) ? [r.last] : []), ...(r.v === "game" && r.k ? [{ k: r.k, n: r.n, pl: r.pl, t: r.t, x: r.x, sub: r.sub, ra: r.ra }] : [])].map(s => ({ ...s }));
+            for (const s of all) {
+                if (!s.k || s.k === "hidden" || L.inAfk(s)) continue; // AFK sessions never count
+                if (s.ra) { if (!s.end && Date.now() - s.ra < PASSING) continue; s.t = s.ra; s.x = 1; } // AFK first: from when they really started playing
+                if (!(s.t > from) || !s.x) continue;
+                if (!(mine[id] || []).some(e => e.kind === "game" && e.k === s.k && Math.abs(e.t - s.t) < near)) out.push({ t: s.t, id, kind: "game", game: s.n || "", pl: s.pl || "", k: s.k, on: false, ...(s.sub ? { sub: s.sub } : {}) });
+                if (s.end && !(mine[id] || []).some(e => Math.abs(e.t - s.end) < near)) out.push({ t: s.end, id, kind: "left" });
+            }
+        }
+        return out;
+    };
+    // Who's AFK right now and since when, longest first. Someone in the middle of a rejoin still counts
+    L.afkNow = (play, ids, now) => (ids || []).map(id => { const r = (play || {})[id], a = r && (r.v === "game" && L.inAfk(r) ? r : r.afk && now - r.afk.t < 2 * 60_000 ? r.afk : null); return a && a.af ? { id, t: a.af, exact: !!a.afx, game: r.n || "" } : null; }).filter(Boolean).sort((a, b) => a.t - b.t);
+    L.ticking = (ms, exact) => { const s = Math.max(0, Math.floor(ms / 1000)), two = n => String(n).padStart(2, "0"); return `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}${exact ? "" : "+"}`; };
+    // What the log shows: entries from older versions that were only AFK worlds (or their rejoins) are left out. Nothing is deleted
+    L.withoutAfk = function (list, now = Date.now()) {
+        const last = {}, hide = new Set();
+        for (const e of (list || []).slice().sort((a, b) => a.t - b.t)) {
+            if (e.wait && now - e.t < e.wait) { hide.add(e); continue; } // maybe only an AFK rejoin: wait and see
+            const p = last[e.id] || (last[e.id] = {});
+            if (e.kind !== "game") { // straight after being AFK: they left or went offline without doing anything
+                if ((e.kind === "offline" && e.wait) || ((e.kind === "offline" || e.kind === "left") && p.game && (L.isAfk(p.game.sub) || L.isAfk(p.game.game)) && !(p.off && p.off.t > p.game.t))) hide.add(e);
+                p.off = e; continue;
+            }
+            const back = p.off && p.off.t > (p.game ? p.game.t : 0) ? p.off : null, same = p.game && p.game.k === e.k;
+            const again = same && (e.sub || "") === (p.game.sub || "") && (!back || e.t - back.t < RETURN), blip = !p.game && back && e.t - back.t < 15_000;
+            if (L.isAfk(e.sub) || L.isAfk(e.game) || again || blip) { hide.add(e); if (back && e.t - back.t < RETURN) hide.add(back); }
+            p.game = e;
+        }
+        return hide.size ? list.filter(e => !hide.has(e)) : list || [];
+    };
+    // Shows offline, but really on? Only with proof: a badge (public on their profile) earned after Roblox already showed them
+    // offline. 2 minutes of room, so a slow status never counts. { t: when, recent: in the last half hour } or null
+    L.signOfLife = function (e, badges, now) {
+        const off = e && e.v === "offline" ? e.o || e.fo || 0 : 0; if (!off) return null;
+        const b = (badges || []).map(x => ({ t: new Date(x.at).getTime(), place: x.place, game: x.game || "" })).filter(x => x.t > off + 2 * 60_000 && x.t <= now + 60_000).sort((x, y) => y.t - x.t)[0];
+        return b ? { t: b.t, place: String(b.place || ""), game: b.game } : null;
+    };
+    L.signText = function (name, sign, now) {
+        const m = Math.max(0, Math.round((now - sign.t) / 60_000)), h = Math.round(m / 60), d = Math.round(h / 24), n = (x, w) => `${x} ${w}${x === 1 ? "" : "s"} ago`;
+        return `${name} is offline, yet was seen getting a badge${sign.game ? ` in ${sign.game}` : ""} ${m < 1 ? "just now" : m < 60 ? n(m, "minute") : h < 24 ? n(h, "hour") : n(d, "day")} (${new Date(sign.t).toLocaleDateString("en-US", { month: "long", day: "numeric" })})`;
+    };
     // Hovering a game in the log: how long that session lasted (until their next change), when it started, who with
     L.activityDetails = function (e, all, now) {
         // all = the whole log, or just the time of their next change when that's known already (a long log stays fast)
         const next = Array.isArray(all) ? all.filter(x => x.id === e.id && x.t > e.t).sort((a, b) => a.t - b.t)[0] : all ? { t: all } : null;
         const mins = Math.max(1, Math.round(((next ? next.t : now) - e.t) / 60_000));
-        const long = mins < 60 ? `~${mins} min` : `~${Math.round(mins / 6) / 10} h`;
+        const long = [[Math.floor(mins / 60), "h"], [mins % 60, "m"]].filter(([n]) => n).map(([n, w]) => n + w).join(" ");
         return { played: next ? `Played ${long}` : `Playing for ${long} so far`, link: e.pl ? `https://www.roblox.com/games/${e.pl}` : "" };
     };
     L.activityText = function (e, name, withName) {
@@ -313,7 +393,7 @@
     // The words of a notification: "Ari is online" / "Kai joined Tycoon Life" / "Kai joined Ari in Tycoon Life" / "Kai is on, playing Tycoon Life"
     L.alertText = function (n, name, withName) {
         if (n.kind !== "game") return `${name} is online`;
-        const g = n.game || "a game";
+        const g = n.game || "a game"; if (n.moved) return `${name} is now in ${g}`;
         if (withName) return n.on ? `${name} is on, joined ${withName} in ${g}` : `${name} joined ${withName} in ${g}`;
         return n.on ? `${name} is on, playing ${g}` : `${name} joined ${g}`;
     };
@@ -324,18 +404,13 @@
         const at = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " ");
         return `${days <= 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${at}`;
     };
-    // The card's "Time:" value. "~" = about. Minutes only under an hour when we saw them start; else whole hours.
+    // The card's "In-game Time:" value: to the minute. "+" = at least (they were already playing when nobody was looking yet)
     L.playText = function (e, now) {
         if (!e || !e.k || !e.t) return "";
-        const H = 3_600_000, unit = (n, one, many) => `${n}${n === 1 ? ` ${one}` : ` ${many}`}`;
-        const hours = ms => { const h = Math.max(1, Math.round(ms / H)); return h < 48 ? unit(h, "hour", "hours") : unit(Math.round(h / 24), "day", "days"); };
-        const about = ms => (ms < H ? "under an hour" : "~" + hours(ms));
-        if (e.x) { const m = Math.floor((now - e.t) / 60_000); return m < 1 ? "just started" : m < 60 ? unit(m, "minute", "minutes") : about(now - e.t); }
-        const latest = Math.min(e.t, e.c || e.t); // they were on by then for sure
-        if (e.f && latest - e.f <= 2 * H) return about(now - (e.f + latest) / 2);
-        if (e.c) return about(now - e.c);
-        if (e.f) { const lo = Math.max(1, Math.round((now - latest) / H)), hi = Math.max(lo + 1, Math.round((now - e.f) / H)); return hi < 48 ? `${lo} to ${hi} hours` : `${lo}+ hours`; }
-        return now - e.t >= H ? `${Math.floor((now - e.t) / H)}+ ${Math.floor((now - e.t) / H) === 1 ? "hour" : "hours"}` : ""; // no clue yet: nothing rather than something useless
+        const exact = ms => { const m = Math.floor(ms / 60_000), h = Math.floor(m / 60), d = Math.floor(h / 24); return (d >= 2 ? [[d, "d"], [h % 24, "h"]] : [[h, "h"], [m % 60, "m"]]).filter(([n]) => n).map(([n, w]) => n + w).join(" "); }; // "16h 42m"
+        if (e.x) return exact(now - e.t) || "just started"; // we saw them start: to the minute
+        const since = Math.min(e.t, e.c || e.t), least = exact(now - since); // already playing when we first looked: at least this long (a badge can prove they were on earlier)
+        return least ? `${least}+` : "";
     };
     // Badges carry the exact time they were earned. badges = newest first [{ place, at }]. The newest ones from the game
     // they're in now (today, in one go) show they were already on back then. Returns that time, or 0.
@@ -444,6 +519,7 @@
             /^thumbnails\.roblox\.com\/v1\/games\/multiget\/thumbnails$/,
             /^badges\.roblox\.com\/v1\/users\/\d+\/badges(\/awarded-dates)?$/,
             /^games\.roblox\.com\/v1\/games(\/votes)?$/,
+            /^apis\.roblox\.com\/universes\/v1\/places\/\d+\/universe$/, // which game a badge's place belongs to
             /^develop\.roblox\.com\/v1\/universes\/\d+\/places$/, // the public list of a game's places (sub-place names)
         ],
         POST: [/^users\.roblox\.com\/v1\/users$/, /^presence\.roblox\.com\/v1\/presence\/users$/],
