@@ -96,8 +96,8 @@
                 info: ["What: a small Windows program (in the Roblarx app) that keeps stats and notifications going with the browser closed, using far less memory.","Your login: you paste it into the app. 100% encrypted with Windows' own encryption and only ever sent to Roblox.","Skeptical? Fair. It's open source, so anyone can read it. No program can protect a login on a PC that already has a virus.","Safe: it only looks things up and never changes your account.","Turn it on: if you downloaded Roblarx.exe, open it and click \"Helper (optional)\" at the bottom. Don't have it yet? Get it at github.com/Fabrekker/Roblarx","Don't wanna login? Use \"Keep running when your browser is closed\" instead. It's the same thing, it just takes more memory, but it's less risky."],
                 status: "helper",
             },
-            { id: "pins", tab: "connections", label: "Pin buttons", hint: "A pin on each card (Roblox has its own search there)", group: "friendPins", toggle: "pinButtons", default: true },
-            { id: "bells", tab: "connections", label: "Bell buttons", hint: "A bell on each card, for when they get on", group: "friendPins", toggle: "cardBells", default: true },
+            { id: "pins", tab: "connections", label: "Pin buttons", hint: "On Home and your Connections page", group: "friendPins", toggle: "pinButtons", default: true },
+            { id: "bells", tab: "connections", label: "Bell buttons", hint: "On Home and your Connections page", group: "friendPins", toggle: "cardBells", default: true },
         ],
     };
 

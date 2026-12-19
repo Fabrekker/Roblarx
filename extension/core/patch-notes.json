@@ -1,4 +1,5 @@
 [
+    {"v":"0.11.27","app":"1.4.14","date":"2026-12-18","added":["Settings work without a refresh"],"fixed":["Bell and pin switches"]},
     {"v":"0.11.26","app":"1.4.13","date":"2026-12-18","added":["Bell buttons can be turned off in Connections","Changed some texts"],"fixed":[]},
     {"v":"0.11.23","app":"1.4.12","date":"2026-12-18","added":["Patch notes","Scroll bar in the helper's log","Better test notification","Changed some texts"],"fixed":["AFKers missing after an update"]}
 ]

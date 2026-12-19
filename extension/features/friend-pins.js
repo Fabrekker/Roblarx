@@ -31,7 +31,7 @@
         async function saveOrder(order, calm) { st.order = order; redraw(!calm); await R.store.set(orderKey(), order); }
         // The bell: get notifications about this person (the same list as Settings > Notifications)
         const alertsKey = () => `alerts:${st.me.id}`, bellOn = () => R.settings.of("alerts").enabled !== false;
-        const cardBellOn = () => bellOn() && R.settings.of("friendPins").cardBells !== false; // Connections > Bell buttons
+        const cardBellOn = () => bellOn() && cfg().cardBells !== false, pinOn = () => cfg().pinButtons !== false; // Connections > Bell buttons / Pin buttons: on Home and on the Connections page
         const toggleBell = id => { id = String(id); st.alerts = st.alerts.includes(id) ? st.alerts.filter(x => x !== id) : st.alerts.concat(id); redraw(); R.store.set(alertsKey(), st.alerts); };
         const togglePin = (id, calm) => saveOrder(st.order.includes(String(id)) ? L.unpin(st.order, id) : L.pin(st.order, id), calm);
 
@@ -372,13 +372,13 @@
                 const p = st.presence[f.id], kind = L.presenceKind(p), name = f.displayName || f.name || "Unknown", head = st.heads[f.id], noCard = cfg().gameCard === false, word = cfg().pinStyle === "word";
                 const status = cfg().showStatus ? statusOf(f.id) : "";
                 let t = tiles.get(f.id);
-                const belled = st.alerts.includes(f.id), bells = bellOn();
-                const sig = [name, f.name, head, arranged, noCard, word, kind, status, canDrag, belled, bells].join("\n");
+                const belled = st.alerts.includes(f.id), bells = cardBellOn(), pins = pinOn();
+                const sig = [name, f.name, head, arranged, noCard, word, kind, status, canDrag, belled, bells, pins].join("\n");
                 if (t && t.sig === sig) return t.node;
                 if (!t) tiles.set(f.id, t = { node: el("div", { "data-id": f.id }) });
                 t.sig = sig;
                 t.node.className = `roblarx-tile is-${kind}${t.node.classList.contains("is-open") ? " is-open" : ""}`;
-                const look = [name, f.name, head, arranged, noCard, word, !!status, belled, bells].join("\n");
+                const look = [name, f.name, head, arranged, noCard, word, !!status, belled, bells, pins].join("\n");
                 if (t.look === look) { if (status) { const s = t.node.querySelector(".roblarx-status"); s.textContent = status; s.classList.toggle("is-fake", status === "Fake Offline"); } return t.node; }
                 t.look = look;
                 t.node.replaceChildren(...[
@@ -388,11 +388,11 @@
                             el("span", { class: "roblarx-dot" })),
                         el("div", { class: "roblarx-name" }, arranged ? el("span", { class: "roblarx-pin", title: "Pinned" }) : null, name),
                         status ? el("div", { class: `roblarx-status ${status === "Fake Offline" ? "is-fake" : ""}`, text: status }) : null),
-                    el("button", {
+                    pins ? el("button", {
                         class: `roblarx-pinbtn ${word ? "" : "is-icon"} ${arranged ? "is-on" : ""}`, type: "button",
                         text: word ? (arranged ? "Unpin" : "Pin") : null, title: word ? null : arranged ? "Unpin" : "Pin", "aria-label": `${arranged ? "Unpin" : "Pin"} ${name}`,
                         onclick: ev => { ev.preventDefault(); ev.stopPropagation(); togglePin(f.id, true); }, // they move to their new spot once your mouse is off the row
-                    }),
+                    }) : null,
                     bells ? el("button", {
                         class: `roblarx-pinbtn is-icon roblarx-bell ${belled ? "is-on" : ""}`, type: "button", title: belled ? "Notifications on (click to stop)" : "Notify me when they get on",
                         "aria-label": `${belled ? "Notifications off for" : "Notifications on for"} ${name}`,
@@ -450,7 +450,7 @@
                     if (on && cfg().cardRings !== false && p) {
                         if (!ring) { pic.classList.add("roblarx-cardpic"); pic.append(ring = el("span", { class: "roblarx-cardring" })); }
                         ring.className = `roblarx-cardring is-${kind}`;
-                    } else ring?.remove();
+                    } else { ring?.remove(); pic.classList.remove("roblarx-cardpic"); }
                 }
                 let line = card.querySelector("[data-roblarx-status]");
                 if (!line) line = [...card.querySelectorAll("div, span, p")].find(e => !e.children.length && !e.closest(".roblarx-cardpin") && STATUS.test(e.textContent.trim()));
@@ -461,6 +461,7 @@
                 line.dataset.kind = kind;
             }
             const bellFor = id => R.theme.apply(el("button", { type: "button", class: "roblarx-cardpin roblarx-cardbell", "data-id": id, onclick: e => { e.preventDefault(); e.stopPropagation(); toggleBell(id); } }));
+            const pinFor = id => R.theme.apply(el("button", { type: "button", class: "roblarx-cardpin", "data-id": id, onclick: e => { e.preventDefault(); e.stopPropagation(); togglePin(id); } }));
             const addButtons = () => {
                 const word = cfg().pinStyle === "word";
                 for (const card of document.querySelectorAll(".roblarx-card")) liveStatus(card, card.dataset.roblarxId);
@@ -470,12 +471,13 @@
                     card.classList.add("roblarx-card"); card.dataset.roblarxId = id;
                     liveStatus(card, id);
                     if (cardBellOn()) card.append(bellFor(id));
-                    if (cfg().pinButtons !== false) card.append(R.theme.apply(el("button", { type: "button", class: "roblarx-cardpin", "data-id": id, onclick: e => { e.preventDefault(); e.stopPropagation(); togglePin(id); } })));
+                    if (pinOn()) card.append(pinFor(id));
                 }
-                if (cfg().pinButtons === false) document.querySelectorAll(".roblarx-cardpin").forEach(b => b.remove());
+                if (!pinOn()) document.querySelectorAll(".roblarx-cardpin:not(.roblarx-cardbell)").forEach(b => b.remove());
+                else for (const card of document.querySelectorAll(".roblarx-card")) if (!card.querySelector(".roblarx-cardpin:not(.roblarx-cardbell)")) card.append(pinFor(card.dataset.roblarxId)); // switched back on
                 if (!cardBellOn()) document.querySelectorAll(".roblarx-cardbell").forEach(b => b.remove());
                 else for (const card of document.querySelectorAll(".roblarx-card")) if (!card.querySelector(".roblarx-cardbell")) { // switched back on: put them back, left of the pin
-                    const pin = card.querySelector(".roblarx-cardpin"), bell = bellFor(card.dataset.roblarxId);
+                    const pin = card.querySelector(".roblarx-cardpin:not(.roblarx-cardbell)"), bell = bellFor(card.dataset.roblarxId);
                     if (pin) pin.before(bell); else card.append(bell);
                 }
                 for (const b of document.querySelectorAll(".roblarx-cardbell")) {
