@@ -68,12 +68,12 @@
             { id: "activity", tab: "website", label: "Activity log", hint: "What your friends have been playing, and how long it's kept", group: "general", toggle: "activityLog", default: true, extra: "activity",
                 settings: [{ own: true, key: "keepDays", type: "number", label: "Delete stats after", unit: "days", hint: "0 = indefinite (never deleted)", default: 3, min: 0, max: 3650 },
                     { own: true, key: "afkers", type: "toggle", label: "Show AFKers", hint: "Who's AFK, under the activity log", default: true }], // own: the page draws this one itself, next to the list
-                info: ["What: friends' past play sessions (for stats and offline details) and the Activity log. The helper follows the same number.", "Not touched: your settings, pins, colors and layout are never deleted by this.", "0 = indefinite: kept until you change this (browsers still limit how much an extension can store, so there is a very high safety cap).", "Kept: on your PC only, in your browser's storage. Never uploaded."] },
+                info: ["What: friends' past play sessions (for stats and offline details) and the Activity log.", "Not touched: your settings, pins, colors and layout are never deleted by this.", "0 = indefinite: kept until you change this (browsers still limit how much an extension can store, so there is a very high safety cap).", "Kept: on your PC only, in your browser's storage. Never uploaded."] },
             { id: "joinPop", tab: "website", label: "Joining pop-up", hint: "Shows while Roblox loads after you click Join", group: "general", toggle: "joinPop", default: true },
             { id: "site", tab: "website", label: "Theme the whole website", hint: "Your theme colors Roblox too (pick one in Look)", group: "general", toggle: "site", default: true },
             {
                 id: "alerts", tab: "settings", label: "Notifications", hint: "When friends you pick get on or join a game",
-                info: ["Speed: live while a Roblox tab is open, otherwise about every 5 seconds.","Browser closed: turn on \"Keep running when your browser is closed\" or use the Helper (read more about it in Settings, 100% encrypted).","Windows notifications: on by default, also while you're on Roblox (the helper sends them when the browser is closed). \"Catch me up\" is an extra."],
+                info: ["Speed: live while a Roblox tab is open, otherwise about every 5 seconds.","Browser closed: turn on \"Keep running when your browser is closed\" in Settings to still get them.","Windows notifications: on by default, also while you're on Roblox. \"Catch me up\" is an extra."],
                 group: "alerts", toggle: "enabled", default: true,
                 settings: [
                     { key: "game", type: "toggle", label: "Joins a game", default: true },
@@ -87,7 +87,7 @@
             },
             {
                 id: "tray", tab: "settings", label: "Keep running when your browser is closed", hint: "Notifications keep coming, like Steam",
-                info: ["What: closing your browser's windows leaves it running quietly in the system tray, so notifications keep coming.","Cost: a little memory, almost no CPU. Quit fully: right-click your browser's icon in the system tray > Exit.","Also needed: your browser's Settings > System > \"Continue running background apps\".","Less memory: use the Helper instead (needs your login). Read more about it in Settings, 100% encrypted."],
+                info: ["What: closing your browser's windows leaves it running quietly in the system tray, so notifications keep coming.","Cost: a little memory, almost no CPU. Quit fully: right-click your browser's icon in the system tray > Exit.","Why can't I turn it on? Your browser has to allow it first. Turn on \"Continue running background apps\" in its own Settings > System. Not there? Then your browser can't do this."],
                 group: "general", toggle: "tray", default: false, permission: "background",
             },
             {
@@ -95,7 +95,7 @@
             },
             {
                 id: "helper", tab: "settings", label: "Helper program (optional)", hint: "Stats + notifications with the browser closed, using far less memory",
-                info: ["What: a small Windows program (in the Roblarx app) that keeps stats and notifications going with the browser closed, using far less memory.","Your login: you paste it into the app. 100% encrypted with Windows' own encryption and only ever sent to Roblox.","Skeptical? Fair. It's open source, so anyone can read it. No program can protect a login on a PC that already has a virus.","Safe: it only looks things up and never changes your account.","Turn it on: if you downloaded Roblarx.exe, open it and click \"Helper (optional)\" at the bottom. Don't have it yet? Get it at github.com/Fabrekker/Roblarx","Don't wanna login? Use \"Keep running when your browser is closed\" instead. It's the same thing, it just takes more memory, but it's less risky."],
+                info: ["What: a small Windows program (in the Roblarx app) that keeps stats and notifications going with the browser closed, using far less memory.","Your cookie: it's the key to your account. You paste it into the app, it's 100% encrypted with Windows' own encryption and only ever sent to Roblox.","Skeptical? Fair. It's open source, so anyone can read it. No program can protect a cookie on a PC that already has a virus.","Safe: it only looks things up and never changes your account.","Turn it on: if you downloaded Roblarx.exe, open it and click \"Helper (optional)\" at the bottom. Don't have it yet? Get it at github.com/Fabrekker/Roblarx","If you don't want to, which is fair: turn on \"Keep running when your browser is closed\" above. Your browser needs \"Continue running background apps\" in its own settings for that. Uses more memory."],
                 status: "helper",
             },
             { id: "pins", tab: "connections", label: "Pin buttons", hint: "On Home and your Connections page", group: "friendPins", toggle: "pinButtons", default: true },

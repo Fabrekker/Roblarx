@@ -38,7 +38,9 @@ static class App
             if (mode == "--update") { Core.Update(null); return 0; }
             if (mode == "--install") { Core.Install(null); Console.WriteLine("installed " + Core.Installed()); return 0; }
             if (mode == "--switch") { Core.AutoUpdates = !Core.AutoUpdates; Console.WriteLine(Core.AutoUpdates ? "ON" : "OFF"); return 0; }
-            if (mode == "--afk-now") { foreach (var a in Helper.AfkNow(true)) Console.WriteLine(a[0] + "|" + a[1] + "|" + a[2] + "|" + a[3]); return 0; } // for the automatic checks
+            if (mode == "--helper-take") { Helper.Take(); return 0; } // for the automatic checks: take over what Roblarx last said, without looking anyone up
+            if (mode == "--clock-rule") { foreach (var l in File.ReadAllLines(args[args.Length - 1])) { var p = l.Split(','); Console.Write(Helper.TakeTheirs(long.Parse(p[0]), p[1] == "1", long.Parse(p[2]), long.Parse(p[3]), p[4] == "1", long.Parse(p[5])) ? "1" : "0"); } return 0; } // for the automatic checks: the same answer as Roblarx's rule
+            if (mode == "--afk-now") { foreach (var a in Helper.AfkNow(true)) Console.WriteLine(a[0] + "|" + a[1] + "|" + a[2] + "|" + a[3] + "|" + a[4]); return 0; } // for the automatic checks
             if (mode == "--test-text") { Console.WriteLine(string.Join("|", Helper.TestLookup())); return 0; } // for the automatic checks: what the test says, without showing it
             if (mode == "--write-logs") { Console.WriteLine(Helper.WriteLogs()); return 0; } // for the automatic checks
             if (mode == "--uninstall") { Tray.TurnOff(); Core.Uninstall(); return 0; }
@@ -450,6 +452,15 @@ class Win : Window
         ToolTipService.SetInitialShowDelay(dot, 120); ToolTipService.SetShowDuration(dot, 60000);
         text = t; return dot;
     }
+    // Our own little bubble to the left of something, with an arrow (the same look as in the extension)
+    Border shotDot; // (for the pictures)
+    static StackPanel BubbleLook(string text)
+    {
+        var box = new Border { CornerRadius = new CornerRadius(8), Background = C("#2b2e35"), BorderBrush = C("#444852"), BorderThickness = new Thickness(1), Padding = new Thickness(10, 5, 10, 6), Child = T(text, 12, true, Ink, new Thickness(0)) };
+        var arrow = new System.Windows.Shapes.Path { Data = Geometry.Parse("M0,0 L6,6 L0,12"), Fill = C("#2b2e35"), Stroke = C("#444852"), StrokeThickness = 1, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(-1.2, 0, 0, 0) };
+        return new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 6, 3, 8), Children = { box, arrow }, Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 8, ShadowDepth = 2, Opacity = .45 } };
+    }
+    static ToolTip Bubble(string text, UIElement on) { return new ToolTip { Content = BubbleLook(text), Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0), HasDropShadow = false, PlacementTarget = on, Placement = PlacementMode.Left, VerticalOffset = -13 }; }
     static ToolTip Tip(object content) { return new ToolTip { Content = content, Background = C("#2b2e35"), Foreground = Ink, BorderBrush = Line, Padding = new Thickness(12, 10, 12, 10), HasDropShadow = true }; }
     static ControlTemplate TickLook(bool words = false) // our own tick box: rounded square, blue with a white tick when on. words = with its text next to it (a whole CheckBox)
     {
@@ -552,7 +563,7 @@ class Win : Window
         var afkHide = T("Hide", 12, true, Quiet, new Thickness(8, 0, 12, 0)); afkHide.MouseEnter += (x, e) => afkHide.Foreground = Ink; afkHide.MouseLeave += (x, e) => afkHide.Foreground = Quiet; DockPanel.SetDock(afkHide, Dock.Right); afkHead.Children.Add(afkHide);
         afkHead.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { T("AFKers", 13, true, Ink, new Thickness(2, 0, 0, 0)), afkPill } });
         var afkBack = T("Show AFKers", 12, true, Quiet, new Thickness(0, 7, 4, 0), TextAlignment.Right); afkBack.Cursor = Cursors.Hand; afkBack.HorizontalAlignment = HorizontalAlignment.Right; afkBack.MouseEnter += (x, e) => afkBack.Foreground = Ink; afkBack.MouseLeave += (x, e) => afkBack.Foreground = Quiet;
-        var afkBody = Slim(new ScrollViewer { Content = afkRows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 66, Margin = new Thickness(0, 5, 0, 0) });
+        var afkBody = Slim(new ScrollViewer { Content = afkRows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 112, Margin = new Thickness(0, 5, 0, 0) });
         var afkBox = Box(new StackPanel { Children = { afkHead, afkBody } }, new Thickness(0, 8, 0, 0)); afkBox.Padding = new Thickness(14, 9, 14, 9);
         Action drawAfk = () =>
         {
@@ -560,13 +571,18 @@ class Win : Window
             foreach (var a in who)
             {
                 var time = T(Helper.Ticking((long)a[2], (bool)a[3]), 12.5, true, Ink, new Thickness(8, 0, 2, 0)); time.ToolTip = (bool)a[3] ? "AFK since " + new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds((long)a[2]).ToLocalTime().ToString("h:mm tt") : "AFK for at least this long";
-                var line = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 13, Foreground = Ink, Margin = new Thickness(2, 2, 0, 2) }; line.Inlines.Add(Span(Convert.ToString(a[0]), 13, true)); var g = Span("  " + Convert.ToString(a[1]), 12, false); g.Foreground = Quiet; g.FontSize = 12; line.Inlines.Add(g);
-                var row = new DockPanel(); DockPanel.SetDock(time, Dock.Right); row.Children.Add(time); row.Children.Add(line); afkRows.Children.Add(row); clocks.Add(new KeyValuePair<TextBlock, object[]>(time, a));
+                var line = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 13, Foreground = Ink, Margin = new Thickness(2, 2, 0, 2) }; line.Inlines.Add(Span(Convert.ToString(a[0]), 13, true));
+                // name and time, then the game, then which part of it: each line has the whole width
+                var where = new StackPanel { Margin = new Thickness(2, -1, 0, 3) }; string sub = Convert.ToString(a[4]);
+                var g = new TextBlock { FontSize = 12, Foreground = Quiet, TextTrimming = TextTrimming.CharacterEllipsis }; g.Inlines.Add(Span(Convert.ToString(a[1]), 12, false)); where.Children.Add(g);
+                if (sub != "") { var part = new TextBlock { FontSize = 11, Foreground = Ink, TextTrimming = TextTrimming.CharacterEllipsis }; part.Inlines.Add(Span(sub, 11, false)); where.Children.Add(part); }
+                where.ToolTip = Convert.ToString(a[1]) + (sub == "" ? "" : " · " + sub);
+                var row = new DockPanel(); DockPanel.SetDock(time, Dock.Right); row.Children.Add(time); row.Children.Add(line); afkRows.Children.Add(new StackPanel { Children = { row, where } }); clocks.Add(new KeyValuePair<TextBlock, object[]>(time, a));
             }
-            bool show = Helper.Pref("showAfkers", true), open = Helper.Pref("afkOpen", true); int lines = Math.Max(1, Math.Min(who.Count, 3));
+            bool show = Helper.Pref("showAfkers", true), open = Helper.Pref("afkOpen", true); double tall = who.Count == 0 ? 22 : Math.Min(who.Count, 2) * 56;
             if (who.Count == 0) afkRows.Children.Add(T("Nobody's AFK right now", 12.5, false, Quiet, new Thickness(2, 1, 0, 2)));
             afkNumber.Text = who.Count.ToString(); afkPill.Background = who.Count > 0 ? Blue : C("#3a3d46"); afkNumber.Foreground = who.Count > 0 ? Brushes.White : Quiet; afkArrow.RenderTransform = new RotateTransform(open ? 0 : -90);
-            afkBox.Visibility = show ? Visibility.Visible : Visibility.Collapsed; afkBack.Visibility = show ? Visibility.Collapsed : Visibility.Visible; afkBody.Visibility = open ? Visibility.Visible : Visibility.Collapsed; scroll.Height = !show ? 518 - 24 : open ? 518 - 51 - lines * 22 : 518 - 46;
+            afkBox.Visibility = show ? Visibility.Visible : Visibility.Collapsed; afkBack.Visibility = show ? Visibility.Collapsed : Visibility.Visible; afkBody.Visibility = open ? Visibility.Visible : Visibility.Collapsed; scroll.Height = !show ? 518 - 24 : open ? 518 - 51 - tall : 518 - 46;
         };
         var beat = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; beat.Tick += (x, e) => { foreach (var c in clocks) c.Key.Text = Helper.Ticking((long)c.Value[2], (bool)c.Value[3]); };
         // The log can get long: it's read in the background, and rows are made as you scroll to them (60 at a time)
@@ -647,6 +663,7 @@ class Win : Window
             b.Click += (x, e) => { Helper.SetPref("activityEveryone", (bool)b.Tag); foreach (var y in whoSegs) y.IsChecked = y == b; fill(); };
             whoSegs.Add(b); whoPick.Children.Add(b);
         }
+        TextBlock whoSays; var whoInfo = InfoDot(new[] { "" }, out whoSays); whoInfo.Margin = new Thickness(0, 0, 8, 0); whoInfo.ToolTip = Bubble("Starts after you switch,\nnot instantly.", whoInfo); whoPick.Children.Insert(0, whoInfo); shotDot = whoInfo; // the small i left of Bell
         // "Games only": just people joining games (no online / offline / left)
         var gamesBox = new CheckBox { Template = TickLook(true), IsChecked = Helper.Pref("activityGamesOnly", false), Content = T("Games only", 12, false, Quiet, new Thickness(4, 0, 0, 0)), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 2, 0), Cursor = Cursors.Hand };
         gamesBox.Click += (x, e) => { Helper.SetPref("activityGamesOnly", gamesBox.IsChecked == true); fill(); };
@@ -725,14 +742,14 @@ class Win : Window
         tall = true;
         var warn = new Border { Background = C("#3a2a12"), BorderBrush = C("#8a6420"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 9, 12, 10), Margin = new Thickness(0, 0, 0, 10),
             Child = new StackPanel { Children = { T("Read this first", 13.5, true, C("#ffd27a"), new Thickness(0, 0, 0, 3)),
-                T("The helper needs your Roblox login to check while the browser is closed. Your login is the key to your account, so being skeptical is smart. Here it's 100% encrypted on this PC with Windows' own encryption, never saved as plain text, only opens for your Windows account, and is only ever sent to Roblox. Roblarx is open source: anyone can read what the helper does on its GitHub page. The honest part: no program can protect your login if your PC already has a virus. Roblox may sign it out now and then; you'd paste it again. Turn the helper off any time and it forgets the login.", 12.5, false, C("#f3e3c3"), new Thickness(0)) } } };
+                T("The helper needs your Roblox cookie to keep working while the browser is closed. Your cookie is the key to your account, so being skeptical is smart. Here it's 100% encrypted on this PC with Windows' own encryption, never saved as plain text, only opens for your Windows account, and is only ever sent to Roblox. Roblarx is open source: anyone can read what the helper does on its GitHub page. The honest part: no program can protect your login if your PC already has a virus. Roblox may sign it out now and then; you'd paste it again. Turn the helper off any time and it forgets the login.", 12.5, false, C("#f3e3c3"), new Thickness(0)) } } };
         var box = new PasswordBox { Height = 34, Padding = new Thickness(8, 6, 8, 6), Background = C("#121215"), Foreground = Ink, BorderBrush = Line, CaretBrush = Ink, FontSize = 13 };
         var ok = new CheckBox { Template = TickLook(true), Cursor = Cursors.Hand, Content = T("I understand. Turn the helper on.", 13, false, Ink, new Thickness(4, 0, 0, 0)), Foreground = Ink, Margin = new Thickness(0, 8, 0, 0) };
         var said = T("", 12.5, false, C("#ff8a80"), new Thickness(0, 6, 0, 0));
         Show(new StackPanel { Margin = new Thickness(26, 0, 26, 0), Children = {
             T("Helper (optional)", 20, true, Ink, new Thickness(0, 0, 0, 2)), T("Stats and notifications while the browser is closed, using far less memory than keeping the browser open.", 13, false, Quiet, new Thickness(0, 0, 0, 10)),
             warn,
-            T("Your Roblox login: in the browser on roblox.com press F12 > Application > Cookies > www.roblox.com > .ROBLOSECURITY, and copy its value.", 12.5, false, Quiet, new Thickness(0, 0, 0, 5)),
+            T("Your Roblox cookie: in the browser on roblox.com press F12 > Application > Cookies > www.roblox.com > .ROBLOSECURITY, and copy its value.", 12.5, false, Quiet, new Thickness(0, 0, 0, 5)),
             box, ok, said,
             new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0), Children = { Btn("Back", false, Manage), new Border { Width = 8 }, Btn("Turn on", true, () => {
                 if (ok.IsChecked != true) { said.Text = "Tick the box first."; return; }
@@ -794,10 +811,11 @@ class Win : Window
         shotActivity = new List<Dictionary<string, object>> {
             new Dictionary<string, object> { { "t", nowMs - 120000 }, { "id", "10" }, { "name", "Ari" }, { "what", "is on, playing [🎉 2X] Tycoon Life 🏠" }, { "game", "[🎉 2X] Tycoon Life 🏠" }, { "bell", true } },
             new Dictionary<string, object> { { "t", nowMs - 900000 }, { "id", "11" }, { "name", "Kai" }, { "what", "joined Ari in Obby Tower" }, { "game", "Obby Tower" }, { "pl", "606849621" }, { "with", "Ari" }, { "sub", "Sub-place: Boss Arena" }, { "bell", false } },
-            new Dictionary<string, object> { { "t", nowMs - 3000000 }, { "id", "12" }, { "name", "Luna" }, { "what", "went offline" }, { "bell", false } },
+            new Dictionary<string, object> { { "t", nowMs - 3000000 }, { "id", "12" }, { "name", "Remy" }, { "what", "went offline" }, { "bell", false } },
             new Dictionary<string, object> { { "t", nowMs - 90000000 }, { "id", "10" }, { "name", "Ari" }, { "what", "left their game" }, { "bell", false } } };
-        shotAfk = new List<object[]> { new object[] { "Kai", "Survive a Night", nowMs - 8045000, true }, new object[] { "Milo", "Survive a Night", nowMs - 1200000, false } }; HelperScreen(); snap("9-helper-on", 700);
-        var few = shotActivity; shotActivity = Enumerable.Range(0, 60).Select(i => new Dictionary<string, object> { { "t", nowMs - i * 1500000L }, { "id", (10 + i % 5).ToString() }, { "name", new[] { "Ari", "Kai", "Luna", "Milo", "Jules" }[i % 5] }, { "what", i % 3 == 0 ? "left their game" : "joined " + (i % 2 == 0 ? "Tycoon Life" : "Sky Wars") }, { "bell", true } }).ToList(); foreach (var r in shotActivity) if (((string)r["what"]).StartsWith("joined")) { r["game"] = ((string)r["what"]).Substring(7); r["pl"] = "1"; r["k"] = ""; } HelperScreen(); snap("9e-scroll", 700); shotActivity = few; PatchNotes(); snap("9f-notes", 500); CloseNotes(); Helper.SetPref("afkOpen", false); afkNow(); snap("9g-afk-closed", 400); Helper.SetPref("showAfkers", false); afkNow(); snap("9h-afk-hidden", 400); Helper.SetPref("showAfkers", true); Helper.SetPref("afkOpen", true); afkNow(); shotSaved = true; HelperScreen(); snap("9d-saved", 700); shotSaved = false; shotActivity = null; shotAccount = null; ConfirmLogOut(); snap("9b-logout", 500); ConfirmClose(); snap("9c-close", 500); Remove(); snap("7-remove", 500); Close();
+        shotAfk = new List<object[]> { new object[] { "Kai", "Survive a Night", nowMs - 8045000, true, "AFK World" }, new object[] { "Milo", "Volleyball Legends", nowMs - 1200000, false, "Idle" } }; HelperScreen(); snap("9-helper-on", 700);
+        { var look = BubbleLook("Starts after you switch,\nnot instantly."); look.HorizontalAlignment = HorizontalAlignment.Left; look.VerticalAlignment = VerticalAlignment.Top; look.Measure(new Size(900, 900)); var p = shotDot.TranslatePoint(new Point(0, 0), front); look.Margin = new Thickness(p.X - look.DesiredSize.Width, p.Y + 9 - look.DesiredSize.Height / 2 + 1, 0, 0); front.Children.Add(look); snap("9c-bubble", 200); front.Children.Remove(look); }
+        var few = shotActivity; shotActivity = Enumerable.Range(0, 60).Select(i => new Dictionary<string, object> { { "t", nowMs - i * 1500000L }, { "id", (10 + i % 5).ToString() }, { "name", new[] { "Ari", "Kai", "Remy", "Milo", "Jules" }[i % 5] }, { "what", i % 3 == 0 ? "left their game" : "joined " + (i % 2 == 0 ? "Tycoon Life" : "Sky Wars") }, { "bell", true } }).ToList(); foreach (var r in shotActivity) if (((string)r["what"]).StartsWith("joined")) { r["game"] = ((string)r["what"]).Substring(7); r["pl"] = "1"; r["k"] = ""; } HelperScreen(); snap("9e-scroll", 700); shotActivity = few; PatchNotes(); snap("9f-notes", 500); CloseNotes(); Helper.SetPref("afkOpen", false); afkNow(); snap("9g-afk-closed", 400); Helper.SetPref("showAfkers", false); afkNow(); snap("9h-afk-hidden", 400); Helper.SetPref("showAfkers", true); Helper.SetPref("afkOpen", true); afkNow(); shotSaved = true; HelperScreen(); snap("9d-saved", 700); shotSaved = false; shotActivity = null; shotAccount = null; ConfirmLogOut(); snap("9b-logout", 500); ConfirmClose(); snap("9c-close", 500); Remove(); snap("7-remove", 500); Close();
     }
 }
 

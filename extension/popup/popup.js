@@ -44,22 +44,45 @@
     let nextId = 0;
     const words = (label, hint) => [label, hint ? el("small", { text: hint }) : null];
     // The ⓘ next to a setting: hover or click it for what the setting does
-    function infoButton(lines) {
+    function infoButton(lines, also, more, small) {
         // Each point: a bold lead-in ("Speed:") and the rest; web addresses become links
         const linked = t => { const m = t.match(/github\.com\/[\w./-]+/); if (!m) return [t]; const [a, z] = t.split(m[0]); return [a, el("a", { href: `https://${m[0]}`, target: "_blank", rel: "noopener", text: m[0] }), z]; };
-        const tip = el("div", { class: "tip", role: "tooltip", hidden: true }, lines.map(l => { const m = l.match(/^([^:]{2,24}[:?])\s+(.*)$/); return m ? el("p", {}, el("b", { text: m[1] }), " ", ...linked(m[2])) : el("p", {}, ...linked(l)); }));
-        const b = el("button", { class: "info", type: "button", "aria-label": "What this does", "aria-expanded": "false" });
+        const tip = el("div", { class: small ? "tip is-small" : "tip", role: "tooltip", hidden: true }, lines.map(l => { const m = l.match(/^([^:]{2,40}[:?])\s+(.*)$/); return m ? el("p", {}, el("b", { text: m[1] }), " ", ...linked(m[2])) : el("p", {}, ...linked(l)); }), more || null);
+        const b = el("button", { class: small ? "info seginfo" : "info", type: "button", "aria-label": small ? lines[0] : "What this does", "aria-expanded": "false" });
         let pinned = false, later = 0;
-        const show = on => { clearTimeout(later); tip.hidden = !on; b.setAttribute("aria-expanded", String(on)); };
-        // Hover opens it; it stays while the mouse is on the (i) or on the tip itself, and only closes after a short pause (no flicker)
-        const leave = () => { if (!pinned) { clearTimeout(later); later = setTimeout(() => show(false), 180); } };
-        b.addEventListener("pointerenter", () => show(true));
-        b.addEventListener("pointerleave", leave);
-        tip.addEventListener("pointerenter", () => clearTimeout(later));
-        tip.addEventListener("pointerleave", leave);
-        b.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); pinned = !pinned; show(pinned); });
-        document.addEventListener("click", e => { if (pinned && !tip.contains(e.target)) { pinned = false; show(false); } });
-        return el("span", { class: "infowrap" }, b, tip);
+        const show = on => {
+            clearTimeout(later); if (on === !tip.hidden) return;
+            if (on) { if (openInfo) openInfo(); openInfo = () => { pinned = false; show(false); }; } else openInfo = null;
+            away = false; tip.hidden = !on; b.setAttribute("aria-expanded", String(on)); popOut(on ? tip : null, b);
+        };
+        // Hover opens it (after a blink, so passing by does nothing); it stays while the mouse is on the (i) or on the info itself
+        // and closes a moment after you leave. A click keeps it open until you click anywhere else
+        const on = x => {
+            x.addEventListener("pointerenter", e => { if (!moved(e)) return; clearTimeout(later); if (tip.hidden) later = setTimeout(() => show(true), 110); });
+            x.addEventListener("pointerleave", () => { if (tip.hidden) clearTimeout(later); });
+            x.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); pinned = !pinned; show(pinned); });
+        }, leave = () => { clearTimeout(later); if (!pinned) later = setTimeout(() => show(false), 420); };
+        on(b); if (also) on(also);
+        // Open: where the mouse really goes decides. (The window growing moves things under a mouse that stands still: that's not leaving)
+        let away = false;
+        document.addEventListener("pointermove", e => { if (tip.hidden || pinned || !moved(e)) return; const out = ![b, also, tip].some(x => x && x.contains(e.target)); if (out && !away) leave(); else if (!out) clearTimeout(later); away = out; });
+        document.documentElement.addEventListener("pointerleave", e => { if (!tip.hidden && !pinned && moved(e)) { away = true; leave(); } });
+        tip.addEventListener("click", e => e.stopPropagation());
+        return el("span", { class: "infowrap" }, b);
+    }
+    // The info floats on top of everything, right under its (i) (above it when there's no room). The window itself never changes
+    // size: making it wider flashes and shows an empty box
+    let openInfo = null, mouseX = -1, mouseY = -1;
+    const moved = e => e.screenX !== mouseX || e.screenY !== mouseY; // a real move, not the page moving under the mouse
+    addEventListener("pointermove", e => { mouseX = e.screenX; mouseY = e.screenY; }); // (last in line, after everyone compared)
+    document.addEventListener("click", () => { if (openInfo) openInfo(); });
+    function popOut(tip, b) {
+        for (const old of document.querySelectorAll("body > .tip")) if (old !== tip) old.remove();
+        if (!tip) return;
+        document.body.append(tip); const r = b.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, wide = document.documentElement.clientWidth, under = r.bottom + 9 + h <= innerHeight - 6;
+        const left = Math.max(8, Math.min(r.left + r.width / 2 - (w > 200 ? w - 40 : 18), wide - w - 8));
+        tip.style.left = left + "px"; tip.style.top = (under ? r.bottom + 9 : Math.max(6, r.top - h - 9)) + "px"; tip.classList.toggle("is-above", !under);
+        tip.style.setProperty("--arrow", Math.max(8, Math.min(r.left + r.width / 2 - left - 5, w - 20)) + "px");
     }
     function toggle(group, key, label, after) {
         const box = el("input", { type: "checkbox", class: "switch", "aria-label": label, id: `s${++nextId}` });
@@ -74,10 +97,11 @@
     // The helper's row: no switch here (it's turned on in the Roblarx app, where you paste your login), just how it's doing
     async function helperRow(t) {
         const h = (await store.get("helper")) || {}, ago = x => { const m = Math.round((Date.now() - x) / 60_000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
-        const state = !h.present ? ["Not set up", "off"] : !h.loggedIn ? ["Needs your login (Roblarx app)", "warn"] : h.paused ? ["Paused (from the tray)", "off"] : ["On" + (h.lastCheck ? ` · checked ${ago(h.lastCheck)}` : " · standing by while the browser is open"), "on"];
+        const state = !h.present ? ["Not set up", "off"] : !h.loggedIn ? ["Needs your cookie (Roblarx app)", "warn"] : h.paused ? ["Paused (from the tray)", "off"] : ["On" + (h.lastCheck ? ` · checked ${ago(h.lastCheck)}` : " · standing by while the browser is open"), "on"];
+        const mini = el("button", { class: "info mini", type: "button", "aria-label": "What this does" });
         return el("div", { class: "tool helper" },
-            el("div", { class: "name" }, t.label, el("small", { text: t.hint }), el("small", { class: "warnline" }, "Needs your Roblox login: 100% encrypted, open source. Tap the ", el("button", { class: "info mini", type: "button", "aria-label": "What this does", onclick: e => { e.preventDefault(); e.stopPropagation(); e.currentTarget.closest(".tool").querySelector(".infowrap .info").click(); } }), " first.")),
-            t.info ? infoButton(t.info) : null,
+            el("div", { class: "name" }, t.label, el("small", { text: t.hint }), el("small", { class: "warnline" }, "Needs your Roblox cookie: 100% encrypted, open source. Tap the ", mini, " first.")),
+            t.info ? infoButton(t.info, mini) : null,
             el("span", { class: `state is-${state[1]}`, text: state[0] }));
     }
     function toolRow(t, redraw) {
@@ -93,25 +117,29 @@
             });
         }
         const blocked = t.needs && !isOn(toolOf(t.needs));
-        if (box) box.disabled = !!blocked;
+        // "Keep running" only works when the browser allows it, and a browser doesn't tell an extension whether it does: locked
+        // until you say it's on (the info has a button that opens that setting)
+        const asks = t.id === "tray" && !box.checked && !ui.trayOk; if (box) box.disabled = !!blocked || asks || (t.id === "tray" && helperOver);
+        const unlock = t.id === "tray" ? el("div", { class: "tipbtns", hidden: !asks }, el("button", { class: "btn", type: "button", text: "Open that setting", onclick: () => chrome.tabs.create({ url: "chrome://settings/system" }) }),
+            el("button", { class: "btn main", type: "button", text: "It's on, unlock", onclick: () => { ui.trayOk = true; store.set("ui", { ...ui, tab }); box.disabled = false; unlock.hidden = true; const h = box.closest(".tool").querySelector("small"); if (h) h.textContent = t.hint; if (openInfo) openInfo(); } })) : null;
         const opens = (t.settings && t.settings.length) || t.extra;
-        const text = words(t.label, blocked ? `Turn on ${toolOf(t.needs).label} to use this` : t.hint);
-        if (t.id === "tray") setTimeout(() => markOver(document));
-        return el("div", { class: `tool ${isOn(t) ? "" : "off"}`, "data-over": t.id === "tray" ? "tray" : null },
+        const text = words(t.label, blocked ? `Turn on ${toolOf(t.needs).label} to use this` : asks ? "Locked: tap the i to see why" : t.hint);
+        return el("div", { class: `tool ${isOn(t) ? "" : "off"}` },
             opens ? el("button", { class: "name", type: "button", onclick: () => go(t.id) }, text) : el("label", { class: "name", for: box ? box.id : null }, text),
-            t.info ? infoButton(t.info) : null,
+            t.info ? infoButton(t.info, null, unlock) : null,
             opens ? el("button", { class: "more", type: "button", "aria-label": `${t.label} settings`, onclick: () => go(t.id) }) : null,
-            box);
+            box, t.id === "tray" ? el("div", { class: "cover", hidden: !helperOver, text: "Helper overriding this job for notifications" }) : null); // only for people who switched that on
     }
     // With the helper in charge of notifications, the browser's own switches for that do nothing: they're greyed out and say so.
     // What you had picked stays saved for when you hand it back
     let helperOver = false; const overNow = async () => { const h = (await store.get("helper")) || {}; return !!(h.present && h.notifies); };
     overNow().then(v => { helperOver = v; markOver(document); });
     function markOver(root) {
+        for (const c of root.querySelectorAll(".cover")) { const box = c.parentElement.querySelector("input"); c.hidden = !helperOver; box.disabled = helperOver || (!box.checked && !ui.trayOk); }
         for (const n of root.querySelectorAll("[data-over]")) {
             const box = n.querySelector("input"), hint = n.querySelector("small"); if (n.dataset.hint === undefined) n.dataset.hint = hint ? hint.textContent : "";
-            if (box) box.disabled = helperOver && !(n.dataset.over === "tray" && box.checked); // "Keep running" left on: you can still switch it off
-            if (hint) hint.textContent = helperOver ? (n.dataset.over === "tray" && box && box.checked ? "Not needed: the helper does this. You can switch it off" : "The helper does this") : n.dataset.hint;
+            if (box) box.disabled = helperOver;
+            if (hint) hint.textContent = helperOver ? "The helper does this" : n.dataset.hint;
         }
         return root;
     }
@@ -220,7 +248,7 @@
         const tracker = el("details", { class: "card afkfold", open: ui2.afkOpen !== false }, el("summary", {}, el("span", { text: "AFKers" }), afkCount, afkHide), afkList), showAfk = on => { settings.general.afkers = on; save(); size(); };
         tracker.addEventListener("toggle", () => { const open = tracker.open; if ((ui2.afkOpen !== false) !== open) { ui2.afkOpen = open; saveUi(); } size(); });
         const size = () => { const shows = settings.general.afkers !== false; tracker.hidden = !shows; afkBack.hidden = shows; list.classList.toggle("has-tab", shows && !tracker.open); list.classList.toggle("is-shorter", shows && tracker.open); };
-        const drawAfk = () => { const now = Date.now(), who = L.afkNow(playing, everyone ? [...names.keys()] : [...belled], now); size(); afkCount.textContent = String(who.length); afkCount.classList.toggle("is-some", who.length > 0); afkList.replaceChildren(...(who.length ? [] : [el("div", { class: "afkrow" }, el("span", { text: "Nobody's AFK right now" }))]), ...who.map(a => el("div", { class: "afkrow" }, el("b", { text: names.get(a.id) || "Someone" }), el("span", { text: a.game }), el("time", { "data-t": a.t, "data-exact": a.exact ? "1" : "", title: a.exact ? "AFK since " + clock.format(new Date(a.t)) : "AFK for at least this long", text: L.ticking(now - a.t, a.exact) })))); };
+        const drawAfk = () => { const now = Date.now(), who = L.afkNow(playing, everyone ? [...names.keys()] : [...belled], now); size(); afkCount.textContent = String(who.length); afkCount.classList.toggle("is-some", who.length > 0); afkList.replaceChildren(...(who.length ? [] : [el("div", { class: "afkrow" }, el("span", { text: "Nobody's AFK right now" }))]), ...who.map(a => el("div", { class: "afkrow is-who" }, el("b", { text: names.get(a.id) || "Someone" }), el("div", { class: "afkwhere", title: [a.game, a.sub].filter(Boolean).join(" · ") }, el("span", { text: a.game }), a.sub ? el("em", { text: a.sub }) : null), el("time", { "data-t": a.t, "data-exact": a.exact ? "1" : "", title: a.exact ? "AFK since " + clock.format(new Date(a.t)) : "AFK for at least this long", text: L.ticking(now - a.t, a.exact) })))); };
         const beat = setInterval(() => { if (!list.isConnected && started) return clearInterval(beat); started = started || list.isConnected; for (const t of afkList.querySelectorAll("time")) t.textContent = L.ticking(Date.now() - t.dataset.t, t.dataset.exact); }, 1000); let started = false;
         const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }), weekday = new Intl.DateTimeFormat("en-US", { weekday: "long" }), monthDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
         const list = el("div", { class: "actlist" }), tip = el("div", { class: "acttip", role: "tooltip", hidden: true }), STEP = 60;
@@ -291,11 +319,12 @@
             const b = el("button", { type: "button", class: all2 === everyone ? "on" : "", text: label, onclick: () => { everyone = all2; saveUi(); who.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); fill(); } });
             return b;
         }));
+        const whoInfo = infoButton(["Starts after you switch, not instantly."], null, null, true); // the small i left of Bell
         // "Games only": just people joining games (no online / offline / left)
         const games = el("label", { class: "actgames" }, el("input", { type: "checkbox", checked: gamesOnly, onchange: e => { gamesOnly = e.target.checked; saveUi(); fill(); } }), "Games only");
         fill();
         chrome.storage.onChanged.addListener((ch, area) => { if (area !== "local" || !list.isConnected) return; const pl = ch[`play:${id}`]; if (pl) { playing = pl.newValue || {}; drawAfk(); } const c = ch[`activity:${id}`]; if (!c) return; const at = list.scrollTop; take(c.newValue || []); if (at < 40) fill(); }); // new entries show up while you look
-        return [el("div", { class: "acthead" }, who, games), card(list), tracker, afkBack, keep, tip];
+        return [el("div", { class: "acthead" }, whoInfo, who, games), card(list), tracker, afkBack, keep, tip];
     }
 
     function lookPart() {
@@ -424,14 +453,14 @@
         } });
         const testRow = card(el("div", { class: "set" }, el("label", { class: "name" }, "Test it", el("small", { text: "Shows a sample notification" })), testBtn), said);
         // Who shows the Windows notifications: your browser (normal), or always the helper. The same switch as in the helper menu
-        const h = (await store.get("helper")) || {}, hint = el("small", { text: h.present ? "Off = your browser sends them while it's open. On = always the helper" : "Needs the Helper (read more about it in Settings, 100% encrypted). Without it your browser sends them" });
+        const h = (await store.get("helper")) || {}, hint = el("small", { text: "Off = your browser sends them while it's open. On = always the helper" });
         const box = el("input", { type: "checkbox", class: "switch", checked: !!(h.present && h.notifies), disabled: !h.present, "aria-label": "Let the helper send Windows notifications", onchange: async () => {
             const want = box.checked, r = await chrome.runtime.sendNativeMessage("com.roblarx.helper", { type: "prefs", overrideBrowser: want }).catch(() => null);
             if (!r || typeof r.notifies !== "boolean") { box.checked = !want; saidSaved(hint, "Couldn't reach the helper. Update it, or open Roblarx once"); return; }
             box.checked = r.notifies; await store.set("helper", { ...((await store.get("helper")) || {}), notifies: r.notifies }); helperOver = r.notifies; markOver(document); saidSaved(hint, r.notifies ? "✓ Saved: always the helper" : "✓ Saved: your browser");
         } });
         const whoRow = card(el("div", { class: "set" }, el("label", { class: "name" }, "Let the helper send them", hint), box));
-        return [testRow, whoRow, ...(await alertPeopleRest())];
+        return [testRow, ...(h.present ? [whoRow] : []), ...(await alertPeopleRest())]; // only for people who have the helper
     }
     async function alertPeopleRest() {
         const key = `alerts:${me.id}`, cache = (await store.get(`friends:${me.id}`)) || { list: [] }, heads = cache.heads || {};

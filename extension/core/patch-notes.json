@@ -1,6 +1,4 @@
 [
-    {"v":"0.11.29","app":"1.4.16","date":"2026-12-19","added":["Loading pop-up when you join a friend","New look for hover cards","Hover cards say Main Game or the sub-place","AFKers is a tab you can open, close or hide"],"fixed":["Theme colors flashing","Custom colors not matching what you picked"]},
     {"v":"0.11.27","app":"1.4.14","date":"2026-12-18","added":["Settings work without a refresh"],"fixed":["Bell and pin switches"]},
-    {"v":"0.11.26","app":"1.4.13","date":"2026-12-18","added":["Bell buttons can be turned off in Connections","Changed some texts"],"fixed":[]},
-    {"v":"0.11.23","app":"1.4.12","date":"2026-12-18","added":["Patch notes","Scroll bar in the helper's log","Better test notification","Changed some texts"],"fixed":["AFKers missing after an update"]}
+    {"v":"0.11.26","app":"1.4.13","date":"2026-12-18","added":["Bell buttons can be turned off in Connections","Changed some texts"],"fixed":[]}
 ]

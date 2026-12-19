@@ -138,7 +138,7 @@ static class Helper
     {
         string c = (pasted ?? "").Trim().Trim('"');
         int at = c.IndexOf(".ROBLOSECURITY=", StringComparison.OrdinalIgnoreCase); if (at >= 0) c = c.Substring(at + 15).Split(';')[0];
-        if (c.Length < 100 || c.Any(char.IsWhiteSpace)) return "That doesn't look like a Roblox login. Copy the whole value and try again.";
+        if (c.Length < 100 || c.Any(char.IsWhiteSpace)) return "That doesn't look like a Roblox cookie. Copy the whole value and try again.";
         string me, who = "";
         try { me = Me(c, out who); } catch (Exception e) { return "Roblox didn't accept it (" + e.Message + "). Copy it again and retry."; }
         if (me == null) return "Roblox didn't accept it. Make sure you're signed in and copy it again.";
@@ -491,6 +491,7 @@ static class Helper
     // Roblarx (the browser) tells where everyone is right now ("now"): take it over, so closing the browser never looks
     // like everyone just changed (that used to reset play times)
     static long nowAt, lastPrune;
+    public static void Take() { TakeOver(Config()); }
     static void TakeOver(Dictionary<string, object> cfg)
     {
         object at, nw; if (cfg == null || !cfg.TryGetValue("at", out at) || Convert.ToInt64(at) <= nowAt || !cfg.TryGetValue("now", out nw) || !(nw is Dictionary<string, object>)) return;
@@ -498,13 +499,16 @@ static class Helper
         Check(new string[0]); // make sure what it saw before is loaded first
         object sb; var subs = cfg.TryGetValue("subs", out sb) ? sb as Dictionary<string, object> : null;
         object af; var afks = cfg.TryGetValue("afk", out af) ? af as Dictionary<string, object> : null;
-        if (afks != null) foreach (var kv in afks) { var a = kv.Value as System.Collections.ArrayList; long mineToo; if (a != null && a.Count > 2 && !(seenAt.TryGetValue(kv.Key, out mineToo) && mineToo > nowAt)) afkOn[kv.Key] = Convert.ToInt64(a[0]) + "|" + (Convert.ToInt32(a[1]) == 1 ? "1" : "0") + "|" + Convert.ToString(a[2]); }
+        object ck; var clocks = cfg.TryGetValue("clocks", out ck) ? ck as Dictionary<string, object> : null; var lookedAt = new Dictionary<string, long>(seenAt);
+        if (afks != null && clocks == null) foreach (var kv in afks) { var a = kv.Value as System.Collections.ArrayList; long mineToo; if (a != null && a.Count > 2 && !(seenAt.TryGetValue(kv.Key, out mineToo) && mineToo > nowAt)) afkOn[kv.Key] = Convert.ToInt64(a[0]) + "|" + (Convert.ToInt32(a[1]) == 1 ? "1" : "0") + "|" + Convert.ToString(a[2]); }
         foreach (var kv in (Dictionary<string, object>)nw)
         {
             long mine; if (seenAt.TryGetValue(kv.Key, out mine) && mine > nowAt) continue; // the helper saw them after the browser did (it restarted later): its own info is newer
             last[kv.Key] = Convert.ToString(kv.Value); seenAt[kv.Key] = nowAt;
             object sub; if (subs != null && subs.TryGetValue(kv.Key, out sub)) subNow[kv.Key] = Convert.ToString(sub); else subNow.Remove(kv.Key); // not told which place = not known, so finding out later isn't "moving"
         }
+        if (clocks != null) foreach (var kv in clocks) TakeClocks(kv.Key, kv.Value as System.Collections.ArrayList, lookedAt);
+        asked.Clear(); FromLog();
         SaveSeen();
     }
     // No repeats: another server of the same game, or coming back to it within 10 minutes (AFK worlds do this all day), isn't
@@ -517,17 +521,95 @@ static class Helper
     static readonly Dictionary<string, long> offAt = new Dictionary<string, long>();
     // AFKers: since when someone is AFK, through every rejoin ("when|seen starting?|game"). Shared with Roblarx both ways
     static readonly Dictionary<string, string> afkOn = new Dictionary<string, string>();
+    // Since when someone is in their game ("universe|when|seen starting?") and in this exact place of it ("universe|when|seen?|place")
+    static readonly Dictionary<string, string> sinceOn = new Dictionary<string, string>(), placeOn = new Dictionary<string, string>();
+    static bool Holds(Dictionary<string, string> d, string id, string universe) { string v; return d.TryGetValue(id, out v) && v.StartsWith(universe + "|"); }
+    // ---------- The same times here and in Roblarx, always ----------
+    // Two starts for the same thing: is theirs better? t = start, x = really seen starting, s = when that one last looked.
+    // Roblarx has exactly the same rule (core/logic.js, takeTheirs), so both always end up with the same answer
+    public static bool TakeTheirs(long mt, bool mx, long ms, long ot, bool ox, long os)
+    {
+        if (os < mt - 1800000) return false; if (ms < ot - 1800000) return true;
+        if (mx != ox) return ox;
+        if (ox) return Math.Abs(ot - mt) < 180000 ? ot < mt : ot > mt;
+        return ot < mt;
+    }
+    // Roblarx's times for one person: [game, server, last looked, joined, seen?, place, in this place since, seen?, AFK since, seen?]
+    static void TakeClocks(string id, System.Collections.ArrayList c, Dictionary<string, long> lookedAt)
+    {
+        string s, sub, v; if (c == null || c.Count < 10 || !last.TryGetValue(id, out s)) return; var now = s.Split('|'); string uni = Convert.ToString(c[0]); if (now[0] != "2" || now.Length < 2 || now[1] != uni) return; // only about the game they're in now
+        long mine; lookedAt.TryGetValue(id, out mine); long os = Convert.ToInt64(c[2]); if (!subNow.TryGetValue(id, out sub)) sub = "";
+        Func<int, long> at = i => Convert.ToInt64(c[i]); Func<int, bool> seen = i => Convert.ToInt32(c[i]) == 1;
+        Func<string, int, int, bool> better = (old, t, i) => { if (at(i) <= 0) return false; if (old == null) return true; var o = old.Split('|'); return TakeTheirs(long.Parse(o[t]), o[t + 1] == "1", mine, at(i), seen(i + 1), os); };
+        if (better(Holds(sinceOn, id, uni) ? sinceOn[id] : null, 1, 3)) sinceOn[id] = uni + "|" + at(3) + "|" + (seen(4) ? 1 : 0);
+        if (Convert.ToString(c[5]) != sub) return;
+        bool here = Holds(placeOn, id, uni) && placeOn[id].Split(new[] { '|' }, 4)[3] == sub; if (better(here ? placeOn[id] : null, 1, 6)) placeOn[id] = uni + "|" + at(6) + "|" + (seen(7) ? 1 : 0) + "|" + sub;
+        if (IsAfk(sub) && better(afkOn.TryGetValue(id, out v) ? v : null, 0, 8)) { string game = v != null && v.Split(new[] { '|' }, 3).Length > 2 ? v.Split(new[] { '|' }, 3)[2] : ""; afkOn[id] = at(8) + "|" + (seen(9) ? 1 : 0) + "|" + (game != "" ? game : GameName(id)); }
+    }
+    // Still only a guess for someone? What the log saw in this same visit is used, for everybody (asked once per guess, and again at every sync)
+    static readonly HashSet<string> asked = new HashSet<string>();
+    static void FromLog()
+    {
+        Dictionary<string, List<Dictionary<string, object>>> log = null;
+        foreach (var id in last.Keys.ToList())
+        {
+            string s = last[id], sub, at; if (!s.StartsWith("2|") || !subNow.TryGetValue(id, out sub)) continue; string uni = s.Split('|')[1]; if (uni == "" || !Holds(sinceOn, id, uni)) continue;
+            bool have = Holds(placeOn, id, uni) && placeOn[id].Split(new[] { '|' }, 4)[3] == sub; at = have ? placeOn[id] : ""; long joined = long.Parse(sinceOn[id].Split('|')[1]), guess = have ? long.Parse(at.Split('|')[1]) : long.MaxValue;
+            if (!(have && at.Split('|')[2] == "1") && asked.Add(id + "|" + sinceOn[id] + "|" + at))
+            {
+                if (log == null)
+                {
+                    log = new Dictionary<string, List<Dictionary<string, object>>>();
+                    try { foreach (var l in File.ReadAllLines(P("activity.jsonl")).Reverse()) try { var d = Json.Deserialize<Dictionary<string, object>>(l); string who = Convert.ToString(d["id"]); List<Dictionary<string, object>> mine; if (!log.TryGetValue(who, out mine)) log[who] = mine = new List<Dictionary<string, object>>(); mine.Add(d); } catch { } } catch { }
+                }
+                List<Dictionary<string, object>> rows; if (log.TryGetValue(id, out rows)) foreach (var d in rows.OrderByDescending(r => Convert.ToInt64(r["t"])))
+                {
+                    object k, w; long t = Convert.ToInt64(d["t"]); if (t < joined - 5000) break; // before this visit
+                    if (!d.TryGetValue("k", out k) || Convert.ToString(k) == "") { if (IsAfk(sub)) continue; break; } // "left their game" inside this visit only means they went AFK: look further back
+                    string place = d.TryGetValue("sub", out w) ? Convert.ToString(w) : ""; if (place.StartsWith("Sub-place: ")) place = place.Substring(11);
+                    if (Convert.ToString(k) == uni && place == sub && t < guess) placeOn[id] = uni + "|" + t + "|1|" + sub; // the last place they went to in this visit
+                    break;
+                }
+            }
+            // AFK since: never a guess when we know when they went into this place
+            string afk; if (IsAfk(sub) && Holds(placeOn, id, uni) && placeOn[id].Split('|')[2] == "1" && afkOn.TryGetValue(id, out afk) && afk.Split('|')[1] != "1" && long.Parse(placeOn[id].Split('|')[1]) <= long.Parse(afk.Split('|')[0])) afkOn[id] = placeOn[id].Split('|')[1] + "|1|" + afk.Split(new[] { '|' }, 3)[2];
+            // Joined and went straight to the AFK place (within a minute): AFK since they joined, the same as their playtime (Roblarx does the same: logic.js, straight)
+            if (IsAfk(sub) && sinceOn[id].Split('|')[2] == "1" && afkOn.TryGetValue(id, out afk) && afk.Split('|')[1] == "1") { long into = long.Parse(afk.Split('|')[0]), came = long.Parse(sinceOn[id].Split('|')[1]); if (into > came && into - came < 60000) afkOn[id] = came + "|1|" + afk.Split(new[] { '|' }, 3)[2]; }
+        }
+    }
+    static string GameName(string id) { object af, a; var cfg = Config(); var all = cfg != null && cfg.TryGetValue("afk", out af) ? af as Dictionary<string, object> : null; var l = all != null && all.TryGetValue(id, out a) ? a as System.Collections.ArrayList : null; return l != null && l.Count > 2 ? Convert.ToString(l[2]) : ""; }
+    // Ours, for Roblarx, in the same order
+    static Dictionary<string, object> Clocks()
+    {
+        var outp = new Dictionary<string, object>(); Dictionary<string, Dictionary<string, object>> all; try { all = Json.Deserialize<Dictionary<string, Dictionary<string, object>>>(File.ReadAllText(P("seen.json"))); } catch { return outp; }
+        foreach (var kv in all)
+        {
+            var now = Convert.ToString(kv.Value["s"]).Split('|'); if (now[0] != "2" || now.Length < 3 || now[1] == "") continue; object b, p, k, u; string sub = kv.Value.TryGetValue("u", out u) ? Convert.ToString(u) : "";
+            var B = (kv.Value.TryGetValue("b", out b) ? Convert.ToString(b) : "").Split('|'); var Pl = (kv.Value.TryGetValue("p", out p) ? Convert.ToString(p) : "").Split(new[] { '|' }, 4); var K = (kv.Value.TryGetValue("k", out k) ? Convert.ToString(k) : "").Split('|');
+            bool bOk = B.Length > 2 && B[0] == now[1], pOk = Pl.Length > 3 && Pl[0] == now[1] && Pl[3] == sub, kOk = K.Length > 2 && IsAfk(sub);
+            outp[kv.Key] = new object[] { now[1], now[2], Convert.ToInt64(kv.Value["t"]), bOk ? long.Parse(B[1]) : 0L, bOk && B[2] == "1" ? 1 : 0, sub, pOk ? long.Parse(Pl[1]) : 0L, pOk && Pl[2] == "1" ? 1 : 0, kOk ? long.Parse(K[0]) : 0L, kOk && K[1] == "1" ? 1 : 0 };
+        }
+        return outp;
+    }
     static bool StillAfk(string id)
     {
         string s, sub, gone; if (last.TryGetValue(id, out s) && s.StartsWith("2|") && subNow.TryGetValue(id, out sub) && IsAfk(sub)) return true;
         return leftAfk.TryGetValue(id, out gone) && Now() - long.Parse(gone.Split('|')[1]) < 120000; // in the middle of a rejoin
     }
     // Who's AFK right now, longest first: { name, game, since when, seen starting }
+    // A sub-place's name without the game's name in front: "Volleyball Legends: Idle" in Volleyball Legends = "Idle" (the same as in Roblarx)
+    static string ShortPlace(string game, string sub)
+    {
+        Func<string, string> plain = s => Regex.Replace((s ?? "").ToLowerInvariant(), "[^a-z0-9]+", ""); var m = Regex.Match(sub, @"^(.+?)\s*[:|\u2013\u2014-]\s*(.+)$");
+        return m.Success && plain(m.Groups[1].Value) != "" && plain(game).Contains(plain(m.Groups[1].Value)) ? m.Groups[2].Value : sub;
+    }
     public static List<object[]> AfkNow(bool everyone)
     {
         var list = new List<object[]>(); var cfg = Config(); var bells = new HashSet<string>(Ids(cfg, "picked")); Dictionary<string, Dictionary<string, object>> all;
         try { all = Json.Deserialize<Dictionary<string, Dictionary<string, object>>>(File.ReadAllText(P("seen.json"))); } catch { return list; }
-        foreach (var kv in all) { object k; if (!kv.Value.TryGetValue("k", out k) || (!everyone && !bells.Contains(kv.Key))) continue; var p = Convert.ToString(k).Split(new[] { '|' }, 3); list.Add(new object[] { NameOf(cfg, kv.Key), p.Length > 2 ? p[2] : "", long.Parse(p[0]), p[1] == "1" }); }
+        foreach (var kv in all) { object k; if (!kv.Value.TryGetValue("k", out k) || (!everyone && !bells.Contains(kv.Key))) continue; var p = Convert.ToString(k).Split(new[] { '|' }, 3); object u, left; string game = p.Length > 2 ? p[2] : "", sub = kv.Value.TryGetValue("u", out u) ? Convert.ToString(u) : "";
+            if (!IsAfk(sub) && kv.Value.TryGetValue("a", out left)) { var l = Convert.ToString(left).Split(new[] { '|' }, 3); sub = l.Length > 2 ? l[2] : ""; } // in the middle of a rejoin: where they just were
+            list.Add(new object[] { NameOf(cfg, kv.Key), game, long.Parse(p[0]), p[1] == "1", sub == "AFK" && IsAfkGame(game) ? "" : ShortPlace(game, sub) }); }
         return list.OrderBy(x => (long)x[2]).ToList();
     }
     public static string Ticking(long since, bool exact) { var t = TimeSpan.FromMilliseconds(Math.Max(0, Now() - since)); return (int)t.TotalHours + ":" + t.Minutes.ToString("00") + ":" + t.Seconds.ToString("00") + (exact ? "" : "+"); }
@@ -538,7 +620,7 @@ static class Helper
             Save(P("seen.json"), Json.Serialize(last.ToDictionary(kv => kv.Key, kv =>
             {
                 var d = new Dictionary<string, object> { { "s", kv.Value }, { "t", seenAt.ContainsKey(kv.Key) ? seenAt[kv.Key] : 0 } }; string v; long o;
-                if (leftGame.TryGetValue(kv.Key, out v)) d["l"] = v; if (leftAfk.TryGetValue(kv.Key, out v)) d["a"] = v; if (subNow.TryGetValue(kv.Key, out v)) d["u"] = v; if (offAt.TryGetValue(kv.Key, out o)) d["o"] = o; if (StillAfk(kv.Key) && afkOn.TryGetValue(kv.Key, out v)) d["k"] = v; return d;
+                if (leftGame.TryGetValue(kv.Key, out v)) d["l"] = v; if (leftAfk.TryGetValue(kv.Key, out v)) d["a"] = v; if (subNow.TryGetValue(kv.Key, out v)) d["u"] = v; if (offAt.TryGetValue(kv.Key, out o)) d["o"] = o; if (StillAfk(kv.Key) && afkOn.TryGetValue(kv.Key, out v)) d["k"] = v; if (kv.Value.StartsWith("2|")) { if (sinceOn.TryGetValue(kv.Key, out v)) d["b"] = v; if (placeOn.TryGetValue(kv.Key, out v)) d["p"] = v; } return d;
             })));
         }
         catch { }
@@ -555,7 +637,7 @@ static class Helper
     {
         string cookie = Login();
         if (cookie == null) { Status(false, "no login"); return null; }
-        if (!loaded) { loaded = true; try { var saved = Json.Deserialize<Dictionary<string, Dictionary<string, object>>>(File.ReadAllText(P("seen.json"))); foreach (var kv in saved) { last[kv.Key] = Convert.ToString(kv.Value["s"]); seenAt[kv.Key] = Convert.ToInt64(kv.Value["t"]); object x; if (kv.Value.TryGetValue("k", out x)) afkOn[kv.Key] = Convert.ToString(x); if (kv.Value.TryGetValue("l", out x)) leftGame[kv.Key] = Convert.ToString(x); if (kv.Value.TryGetValue("a", out x)) leftAfk[kv.Key] = Convert.ToString(x); if (kv.Value.TryGetValue("u", out x)) subNow[kv.Key] = Convert.ToString(x); if (kv.Value.TryGetValue("o", out x)) offAt[kv.Key] = Convert.ToInt64(x); } } catch { } } // survives restarts
+        if (!loaded) { loaded = true; try { var saved = Json.Deserialize<Dictionary<string, Dictionary<string, object>>>(File.ReadAllText(P("seen.json"))); foreach (var kv in saved) { last[kv.Key] = Convert.ToString(kv.Value["s"]); seenAt[kv.Key] = Convert.ToInt64(kv.Value["t"]); object x; if (kv.Value.TryGetValue("k", out x)) afkOn[kv.Key] = Convert.ToString(x); if (kv.Value.TryGetValue("l", out x)) leftGame[kv.Key] = Convert.ToString(x); if (kv.Value.TryGetValue("a", out x)) leftAfk[kv.Key] = Convert.ToString(x); if (kv.Value.TryGetValue("u", out x)) subNow[kv.Key] = Convert.ToString(x); if (kv.Value.TryGetValue("o", out x)) offAt[kv.Key] = Convert.ToInt64(x); if (kv.Value.TryGetValue("b", out x)) sinceOn[kv.Key] = Convert.ToString(x); if (kv.Value.TryGetValue("p", out x)) placeOn[kv.Key] = Convert.ToString(x); } } catch { } } // survives restarts
         var changed = new List<Dictionary<string, object>>();
         foreach (var part in ids.Distinct().Select((x, i) => new { x, i }).GroupBy(z => z.i / 50).Select(g => g.Select(z => z.x).ToList()))
         {
@@ -571,7 +653,12 @@ static class Helper
                 seenAt.TryGetValue(id, out prev); seenAt[id] = Now();
                 if (last.TryGetValue(id, out was) && was == now)
                 {
-                    if (!afkOn.ContainsKey(id) && StillAfk(id)) afkOn[id] = (prev > 0 ? prev : Now()) + "|0|" + f("lastLocation"); // AFK since before an update that brought this list: at least since then
+                    if (now.StartsWith("2|"))
+                    {
+                        string u2 = f("universeId"), s2; if (!subNow.TryGetValue(id, out s2)) s2 = ""; long from = prev > 0 ? prev : Now();
+                        if (!Holds(sinceOn, id, u2)) sinceOn[id] = u2 + "|" + from + "|0"; if (!Holds(placeOn, id, u2)) placeOn[id] = u2 + "|" + from + "|0|" + s2;
+                        if (!afkOn.ContainsKey(id) && StillAfk(id)) { var at = placeOn[id].Split(new[] { '|' }, 4); afkOn[id] = at[1] + "|" + at[2] + "|" + f("lastLocation"); } // this place counts as AFK only since an update: from when they went in
+                    }
                     continue;
                 }
                 last[id] = now;
@@ -587,11 +674,19 @@ static class Helper
                 if (moved && leftAfk.TryGetValue(id, out afk)) { var p3 = afk.Split(new[] { '|' }, 3); if (p3[0] == uni && p3[2] == sub && Now() - long.Parse(p3[1]) < Return) afkSince = long.Parse(p3[1]); }
                 if (wasType == "2" && IsAfk(wasSub) && !(hop && sub == wasSub)) leftAfk[id] = wasUni + "|" + Now() + "|" + wasSub; else if (afkSince > 0) leftAfk.Remove(id);
                 if (type == "2" && leftAfk.TryGetValue(id, out afk) && !afk.StartsWith(uni + "|")) leftAfk.Remove(id); // another game: that's a real switch
+                bool looked = Now() - prev <= 1800000, saw = was != null && Now() - prev < 360000; // nobody looked for a long time and it's another server: could be a new visit
+                if (type == "2") // since when in this game, and in this exact place (for everyone, not only AFK ones)
+                {
+                    string lg3; bool stay = looked && (hop || (wasType != "2" && leftGame.TryGetValue(id, out lg3) && lg3.StartsWith(uni + "|") && Now() - long.Parse(lg3.Split('|')[1]) < 180000));
+                    if (!stay || !Holds(sinceOn, id, uni)) sinceOn[id] = uni + "|" + Now() + "|" + (saw && !stay ? "1" : "0");
+                    if (!stay || moved || !Holds(placeOn, id, uni)) placeOn[id] = uni + "|" + Now() + "|" + (saw && knew || saw && !hop ? "1" : "0") + "|" + sub;
+                }
                 if (type == "2" && IsAfk(sub)) // AFK now: the clock goes on if it's the same AFK world, otherwise it starts here
                 {
                     string was2; var lg2 = wasType != "2" && leftGame.TryGetValue(id, out was2) ? was2.Split(new[] { '|' }, 3) : null;
-                    bool same = (hop && IsAfk(wasSub) && knew) || afkSince > 0 || (lg2 != null && lg2[0] == uni && lg2.Length > 2 && IsAfk(lg2[2]) && Now() - long.Parse(lg2[1]) < Return);
-                    if (!same || !afkOn.ContainsKey(id)) afkOn[id] = Now() + "|" + (!same && was != null && knew && Now() - prev < 360000 ? "1" : "0") + "|" + f("lastLocation");
+                    bool same = (hop && IsAfk(wasSub) && knew && looked) || afkSince > 0 || (lg2 != null && lg2[0] == uni && lg2.Length > 2 && IsAfk(lg2[2]) && Now() - long.Parse(lg2[1]) < Return);
+                    if (same && !afkOn.ContainsKey(id) && Holds(placeOn, id, uni)) { var at = placeOn[id].Split(new[] { '|' }, 4); afkOn[id] = at[1] + "|" + at[2] + "|" + f("lastLocation"); }
+                    else if (!same || !afkOn.ContainsKey(id)) afkOn[id] = Now() + "|" + (!same && was != null && knew && Now() - prev < 360000 ? "1" : "0") + "|" + f("lastLocation");
                 }
                 if (type == "0") offAt[id] = Now();
                 // afk = an AFK world (or the main place of a game they were only AFK in: the rejoin passing through), unless they came from another game
@@ -603,6 +698,7 @@ static class Helper
                      { "leftGame", wasType == "2" && !hop && !IsAfk(wasSub) }, { "moved", moved }, { "hop", hop }, { "quiet", quiet }, { "back", back }, { "afk", onlyAfk }, { "afkSince", afkSince } });
             }
         }
+        FromLog();
         if (changed.Count > 0) Locked(() => File.AppendAllLines(P("events.jsonl"), changed.Select(c => Json.Serialize(c))), "events");
         SaveSeen();
         Status(true, "");
@@ -716,6 +812,6 @@ static class Helper
             if (acks) { batch = Now() + "-" + events.Count; File.WriteAllText(note, batch); } else File.Delete(taking); // an older Roblarx can't say "got it"
         }, "events");
         Dictionary<string, object> st = null; try { st = Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(P("status.json"))); } catch { }
-        return new Dictionary<string, object> { { "events", events }, { "batch", batch }, { "loggedIn", HasLogin }, { "status", st }, { "version", Build.AppVersion }, { "paused", File.Exists(P("paused")) }, { "took", took }, { "notifies", SendsAll }, { "everyone", Pref("activityEveryone", false) }, { "keepDays", newDays } };
+        return new Dictionary<string, object> { { "events", events }, { "batch", batch }, { "clocks", Clocks() }, { "loggedIn", HasLogin }, { "status", st }, { "version", Build.AppVersion }, { "paused", File.Exists(P("paused")) }, { "took", took }, { "notifies", SendsAll }, { "everyone", Pref("activityEveryone", false) }, { "keepDays", newDays } };
     }
 }

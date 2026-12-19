@@ -171,12 +171,14 @@
             const inGame = kind === "game" ? String(p.universeId || p.rootPlaceId || p.placeId || "hidden") : "", oldAfk = old && old.v === "game" && L.inAfk(old);
             let afk = oldAfk ? { k: old.k, sub: old.sub || "", t: now, af: old.af, afx: old.afx } : old && old.afk && now - old.afk.t < RETURN ? old.afk : null;
             if (afk && inGame && inGame !== afk.k) afk = null; // another game: that's a real switch
+            if (oldAfk && !recent && !(p.gameId && p.gameId === old.g) && now - old.s > SAME) afk = null; // nobody looked for a long time and it's another server: could be a new visit
             const setAfk = () => { const r = out[id]; if (afk && !(r.v === "game" && r.k === afk.k && (r.sub || "") === afk.sub)) r.afk = afk; else delete r.afk;
+                if (r.v === "game") { const stay = old && old.k === r.k && (old.sub || "") === (r.sub || "") && (recent || (r.g && old.g === r.g) || now - old.s <= SAME); r.pt = stay ? old.pt || now : now; r.px = stay ? (old.pt ? old.px || 0 : 0) : recent ? 1 : 0; }
                 // ra = since when they're really playing, after being AFK in this same game
                 if (r.v === "game" && L.inAfk(r)) delete r.ra; else if (r.v === "game" && afk && (oldAfk || old.v !== "game")) r.ra = now;
                 // AFK since when (af), through every rejoin. afx = we saw it start; otherwise it's at least this long
                 if (r.v !== "game" || !L.inAfk(r)) { delete r.af; delete r.afx; return; }
-                const same = afk && afk.k === r.k; r.af = (same && afk.af) || now; r.afx = same ? (afk.af ? afk.afx || 0 : 0) : recent ? 1 : 0;
+                const same = afk && afk.k === r.k; const on = same && afk.af; r.af = on ? afk.af : r.pt || now; r.afx = on ? afk.afx || 0 : r.px || 0; straight(r);
             };
             if (!keep.last) delete keep.last; if (!keep.o) delete keep.o; if (!keep.h || !keep.h.length) delete keep.h;
             if (kind !== "game") {
@@ -348,8 +350,56 @@
         }
         return out;
     };
+    // ---------- The same times in the helper and here, always (only when there is a helper) ----------
+    // Two starts for the same thing: is theirs better? t = start, x = really seen starting, s = when that one last looked.
+    // The helper has exactly the same rule (Helper.cs, TakeTheirs)
+    L.takeTheirs = function (mt, mx, ms, ot, ox, os) {
+        if (os < mt - SAME) return false; // they had stopped looking long before mine began: another visit
+        if (ms < ot - SAME) return true; // the other way around
+        if (!!mx !== !!ox) return !!ox; // who saw it start knows, the other one only guesses
+        if (ox) return Math.abs(ot - mt) < HICCUP ? ot < mt : ot > mt; // both saw it: the same moment = who looked first; else the later one saw them not there before
+        return ot < mt; // both guess "at least": the longest
+    };
+    // Joined and went straight to the AFK place (within a minute): AFK since they joined, so it's the same time as their Playtime.
+    // The helper does the same (Helper.cs, FromLog)
+    const straight = r => { if (r.af && r.afx && r.x && r.t && r.af > r.t && r.af - r.t < PASSING) r.af = r.t; return r; };
+    const placeName = r => r.sub || (L.isAfk(r.n) ? "AFK" : "");
+    // Everyone who's in a game: [game, server, last looked, joined, seen?, place, in this place since, seen?, AFK since, seen?]
+    L.clocks = play => Object.fromEntries(Object.entries(play || {}).filter(([, r]) => r && r.v === "game" && r.k).map(([id, r]) => [id, [r.k, r.g || "", r.s || 0, r.t || 0, r.x ? 1 : 0, placeName(r), r.pt || 0, r.px ? 1 : 0, r.af || 0, r.afx ? 1 : 0]]));
+    L.mergeClocks = function (play, theirs) {
+        let out = play || {}, changed = false;
+        for (const [id, c] of Object.entries(theirs || {})) {
+            const r = out[id]; if (!r || r.v !== "game" || !Array.isArray(c) || String(c[0]) !== String(r.k)) continue; // only about the game they're in now
+            const n = { ...r }, better = (t, x, i) => c[i] > 0 && (!r[t] || L.takeTheirs(r[t], r[x], r.s, c[i], c[i + 1], c[2])) && ((r[t] || 0) !== c[i] || !!r[x] !== !!c[i + 1]);
+            if (better("t", "x", 3)) { n.t = c[3]; n.x = c[4] ? 1 : 0; delete n.f; delete n.c; }
+            if (String(c[5]) === placeName(r)) {
+                if (better("pt", "px", 6)) { n.pt = c[6]; n.px = c[7] ? 1 : 0; }
+                if (L.inAfk(r) && better("af", "afx", 8)) { n.af = c[8]; n.afx = c[9] ? 1 : 0; }
+                if (L.inAfk(r) && !n.afx && n.px && n.af && n.pt <= n.af) { n.af = n.pt; n.afx = 1; } // never a guess when we know when they went into this place
+            }
+            if (L.inAfk(r)) straight(n);
+            if (JSON.stringify(n) !== JSON.stringify(r)) { out = { ...out, [id]: n }; changed = true; }
+        }
+        return { play: out, changed };
+    };
+    // Do the helper's times and ours differ for anyone in the same game? (then they sync again right away)
+    L.clocksDiffer = (mine, theirs) => Object.entries(theirs || {}).some(([id, c]) => { const m = mine[id]; return m && Array.isArray(c) && String(c[0]) === String(m[0]) && [3, 4, ...(c[5] === m[5] ? [6, 7, 8, 9] : [])].some(i => Number(c[i]) !== Number(m[i])); });
+    // Still only a guess? The log may know when they went in (it's asked once per visit)
+    L.needsLog = play => Object.values(play || {}).some(r => r && r.v === "game" && L.inAfk(r) && r.sub && !r.afx && r.lt !== r.af);
+    L.clocksFromLog = function (play, log) {
+        let out = play || {}, changed = false; const last = {};
+        for (const e of log || []) if (e.kind === "game" && (!last[e.id] || e.t >= last[e.id].t)) last[e.id] = e; // "left" inside the same visit only means they went AFK
+        for (const [id, r] of Object.entries(out)) {
+            if (!r || r.v !== "game" || !L.inAfk(r) || !r.sub || r.afx || r.lt === r.af) continue;
+            const e = last[id], found = e && String(e.k || "") === String(r.k) && e.sub === r.sub && e.t < r.af && e.t >= r.t - 5000; // the last thing they did, in this same visit
+            out = { ...out, [id]: found ? straight({ ...r, af: e.t, afx: 1, pt: e.t, px: 1 }) : { ...r, lt: r.af } }; changed = true;
+        }
+        return { play: out, changed };
+    };
     // Who's AFK right now and since when, longest first. Someone in the middle of a rejoin still counts
-    L.afkNow = (play, ids, now) => (ids || []).map(id => { const r = (play || {})[id], a = r && (r.v === "game" && L.inAfk(r) ? r : r.afk && now - r.afk.t < 2 * 60_000 ? r.afk : null); return a && a.af ? { id, t: a.af, exact: !!a.afx, game: r.n || "" } : null; }).filter(Boolean).sort((a, b) => a.t - b.t);
+    // A sub-place's name without the game's name in front: "Volleyball Legends: Idle" in Volleyball Legends = "Idle"
+    L.shortPlace = (game, sub) => { const m = /^(.+?)\s*[:|\u2013\u2014-]\s*(.+)$/.exec(sub || ""), plain = s => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, ""); return m && plain(m[1]) && plain(game).includes(plain(m[1])) ? m[2] : sub || ""; };
+    L.afkNow = (play, ids, now) => (ids || []).map(id => { const r = (play || {})[id], a = r && (r.v === "game" && L.inAfk(r) ? r : r.afk && now - r.afk.t < 2 * 60_000 ? r.afk : null); return a && a.af ? { id, t: a.af, exact: !!a.afx, game: r.n || "", sub: L.shortPlace(r.n, a.sub) } : null; }).filter(Boolean).sort((a, b) => a.t - b.t);
     L.ticking = (ms, exact) => { const s = Math.max(0, Math.floor(ms / 1000)), two = n => String(n).padStart(2, "0"); return `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}${exact ? "" : "+"}`; };
     // What the log shows: entries from older versions that were only AFK worlds (or their rejoins) are left out. Nothing is deleted
     L.withoutAfk = function (list, now = Date.now()) {
