@@ -31,7 +31,7 @@
         async function saveOrder(order, calm) { st.order = order; redraw(!calm); await R.store.set(orderKey(), order); }
         // The bell: get notifications about this person (the same list as Settings > Notifications)
         const alertsKey = () => `alerts:${st.me.id}`, bellOn = () => R.settings.of("alerts").enabled !== false;
-        const cardBellOn = () => bellOn() && R.settings.of("friendPins").cardBells !== false; // Website > Live status on Connections > Bells
+        const cardBellOn = () => bellOn() && R.settings.of("friendPins").cardBells !== false; // Connections > Bell buttons
         const toggleBell = id => { id = String(id); st.alerts = st.alerts.includes(id) ? st.alerts.filter(x => x !== id) : st.alerts.concat(id); redraw(); R.store.set(alertsKey(), st.alerts); };
         const togglePin = (id, calm) => saveOrder(st.order.includes(String(id)) ? L.unpin(st.order, id) : L.pin(st.order, id), calm);
 

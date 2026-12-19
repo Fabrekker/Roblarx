@@ -60,8 +60,7 @@
             {
                 id: "cards", tab: "website", label: "Live status on Connections", hint: "Who's on and what they play, updated live",
                 group: "friendPins", toggle: "liveCards", default: true,
-                settings: [{ key: "cardRings", type: "toggle", label: "Status circles around pictures", hint: "In your own colors (pick them in Look)", default: true },
-                    { key: "cardBells", type: "toggle", label: "Notification bells", hint: "The bell on each card, for when they get on", default: true }],
+                settings: [{ key: "cardRings", type: "toggle", label: "Status circles around pictures", hint: "In your own colors (pick them in Look)", default: true }],
             },
             { id: "ads", tab: "website", label: "Hide ads", hint: "The big banner on Home, sponsored games and other ad spots", group: "general", toggle: "noAds", default: true,
                 settings: [{ key: "keepSponsored", type: "toggle", label: "Keep sponsored games", hint: "Small sponsored game tiles stay; the big banner and other ads still go", default: false }],
@@ -72,7 +71,7 @@
             { id: "site", tab: "website", label: "Theme the whole website", hint: "Your theme colors Roblox too (pick one in Look)", group: "general", toggle: "site", default: true },
             {
                 id: "alerts", tab: "settings", label: "Notifications", hint: "When friends you pick get on or join a game",
-                info: ["Speed: live while a Roblox tab is open, otherwise about every 5 seconds.","Browser closed: turn on \"Keep running when your browser is closed\" or use the Helper.","Windows notifications: on by default, also while you're on Roblox (the helper sends them when the browser is closed). \"Catch me up\" is an extra."],
+                info: ["Speed: live while a Roblox tab is open, otherwise about every 5 seconds.","Browser closed: turn on \"Keep running when your browser is closed\" or use the Helper (read more about it in Settings, 100% encrypted).","Windows notifications: on by default, also while you're on Roblox (the helper sends them when the browser is closed). \"Catch me up\" is an extra."],
                 group: "alerts", toggle: "enabled", default: true,
                 settings: [
                     { key: "game", type: "toggle", label: "Joins a game", default: true },
@@ -86,7 +85,7 @@
             },
             {
                 id: "tray", tab: "settings", label: "Keep running when your browser is closed", hint: "Notifications keep coming, like Steam",
-                info: ["What: closing your browser's windows leaves it running quietly in the system tray, so notifications keep coming.","Cost: a little memory, almost no CPU. Quit fully: right-click your browser's icon in the system tray > Exit.","Also needed: your browser's Settings > System > \"Continue running background apps\".","Less memory: use the Helper instead (needs your login)."],
+                info: ["What: closing your browser's windows leaves it running quietly in the system tray, so notifications keep coming.","Cost: a little memory, almost no CPU. Quit fully: right-click your browser's icon in the system tray > Exit.","Also needed: your browser's Settings > System > \"Continue running background apps\".","Less memory: use the Helper instead (needs your login). Read more about it in Settings, 100% encrypted."],
                 group: "general", toggle: "tray", default: false, permission: "background",
             },
             {
@@ -94,10 +93,11 @@
             },
             {
                 id: "helper", tab: "settings", label: "Helper program (optional)", hint: "Stats + notifications with the browser closed, using far less memory",
-                info: ["What: a small Windows program (in the Roblarx app) that keeps stats and notifications going with the browser closed, using far less memory.","Your login: you paste it into the app. 100% encrypted with Windows' own encryption and only ever sent to Roblox.","Skeptical? Fair. It's open source, so anyone can read it. No program can protect a login on a PC that already has a virus.","Safe: it only looks things up and never changes your account.","Turn it on: open the Roblarx app > Helper (optional). Get it at github.com/Fabrekker/Roblarx","No login? Use \"Keep running when your browser is closed\" instead. It's the same thing, it just takes more memory, but it's less risky."],
+                info: ["What: a small Windows program (in the Roblarx app) that keeps stats and notifications going with the browser closed, using far less memory.","Your login: you paste it into the app. 100% encrypted with Windows' own encryption and only ever sent to Roblox.","Skeptical? Fair. It's open source, so anyone can read it. No program can protect a login on a PC that already has a virus.","Safe: it only looks things up and never changes your account.","Turn it on: if you downloaded Roblarx.exe, open it and click \"Helper (optional)\" at the bottom. Don't have it yet? Get it at github.com/Fabrekker/Roblarx","Don't wanna login? Use \"Keep running when your browser is closed\" instead. It's the same thing, it just takes more memory, but it's less risky."],
                 status: "helper",
             },
             { id: "pins", tab: "connections", label: "Pin buttons", hint: "A pin on each card (Roblox has its own search there)", group: "friendPins", toggle: "pinButtons", default: true },
+            { id: "bells", tab: "connections", label: "Bell buttons", hint: "A bell on each card, for when they get on", group: "friendPins", toggle: "cardBells", default: true },
         ],
     };
 

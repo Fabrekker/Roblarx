@@ -409,7 +409,7 @@
         } });
         const testRow = card(el("div", { class: "set" }, el("label", { class: "name" }, "Test it", el("small", { text: "Shows a sample notification" })), testBtn), said);
         // Who shows the Windows notifications: your browser (normal), or always the helper. The same switch as in the helper menu
-        const h = (await store.get("helper")) || {}, hint = el("small", { text: h.present ? "Off = your browser sends them while it's open. On = always the helper" : "Needs the Helper (Settings > Helper program). Without it your browser sends them" });
+        const h = (await store.get("helper")) || {}, hint = el("small", { text: h.present ? "Off = your browser sends them while it's open. On = always the helper" : "Needs the Helper (read more about it in Settings, 100% encrypted). Without it your browser sends them" });
         const box = el("input", { type: "checkbox", class: "switch", checked: !!(h.present && h.notifies), disabled: !h.present, "aria-label": "Let the helper send Windows notifications", onchange: async () => {
             const want = box.checked, r = await chrome.runtime.sendNativeMessage("com.roblarx.helper", { type: "prefs", overrideBrowser: want }).catch(() => null);
             if (!r || typeof r.notifies !== "boolean") { box.checked = !want; saidSaved(hint, "Couldn't reach the helper. Update it, or open Roblarx once"); return; }
