@@ -193,7 +193,7 @@ async function alert(me, before, after, presence) {
     }
 }
 // Windows draws the notification itself; what we choose: their picture as the icon, their name + the game as the title,
-// and a small line under it. Kept compact (owner: a big game picture made it "way too big").
+// and a small line under it. Kept compact: no big game picture.
 async function picture(url) { // Roblox's pictures as data the notification can show (falls back to the Roblarx icon)
     try {
         if (!/^https:\/\/[a-z0-9]+\.rbxcdn\.com\//.test(url || "")) return "";
