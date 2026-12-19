@@ -11,11 +11,13 @@
     // Games can have several places ("sub-places": lobbies, AFK worlds, other maps). Roblox's status only names the main game,
     // but also says which place they're in: a different one than the main place = a sub-place
     L.inSubPlace = p => L.presenceKind(p) === "game" && !!p.placeId && !!p.rootPlaceId && String(p.placeId) !== String(p.rootPlaceId);
-    // The small line under a game: "Sub-place: AFK World", or "Main place" when they came back from one
-    L.subText = e => (e && e.sub ? `Sub-place: ${e.sub}` : e && e.moved ? "Main place" : "");
+    // The small line under a game: "Sub-place: AFK World", or "Main Game" when they came back from one
+    L.subText = e => (e && e.sub ? `Sub-place: ${e.sub}` : e && e.moved ? "Main Game" : "");
     L.NO_NAME = "name not public";
-    L.isAfk = sub => /(^|[^a-z])afk/i.test(sub || ""); // AFK worlds make people rejoin again and again
-    L.inAfk = r => !!r && (L.isAfk(r.sub) || L.isAfk(r.n)); // an AFK world, or a game that's called AFK
+    L.isAfk = name => /(^|[^a-z])(afk|a\.\s?f\.\s?k|a f k([^a-z]|$)|away from (the )?keyboard)/i.test(name || ""); // AFK worlds make people rejoin again and again
+    // A part of a game where people only idle: "AFK World", "Volleyball Legends: Idle", "Idle Zone". Not a game that just has Idle in its title (those are played)
+    L.isAfkPlace = sub => L.isAfk(sub) || /(^|[-\u2013\u2014|:\u2022(\[]\s*)(the\s+)?(idle|idling|idlers?|inactive|away)(\s+(world|place|zone|area|room|lobby|server|map|farm|spot|land|island|lounge|corner|realm|dimension|hub|mode|chamber|grounds?|space|spawn))?\s*\d*\s*[)\]]?\s*$/i.test(sub || "");
+    L.inAfk = r => !!r && (L.isAfkPlace(r.sub) || L.isAfk(r.n)); // an AFK world, or a game that's called AFK
     const PASSING = 60_000; // an AFK rejoin often passes through the main place: that's only listed once they've stayed this long
     const RETURN = 10 * 60_000; // back within this = they never really left
     const RANK = { game: 0, studio: 1, online: 1, offline: 2 };
@@ -311,11 +313,11 @@
     L.addActivity = function (list, entries) {
         let out = list || [];
         for (const e of entries || []) {
-            if (e.afk && e.since) out = out.filter(x => !(x.id === e.id && x.t >= e.since && !(x.kind === "game" && x.sub && !L.isAfk(x.sub)) && !(x.kind === "game" && x.wait && e.t - x.t >= x.wait))); // the whole rejoin; really played the main game in between = stays
+            if (e.afk && e.since) out = out.filter(x => !(x.id === e.id && x.t >= e.since && !(x.kind === "game" && x.sub && !L.isAfkPlace(x.sub)) && !(x.kind === "game" && x.wait && e.t - x.t >= x.wait))); // the whole rejoin; really played the main game in between = stays
             if (e.afk) {
                 out = out.filter(x => !(x.id === e.id && x.kind === "game" && x.k === e.afk && !x.sub && e.t - x.t < PASSING)); // got on, main place, straight to the AFK world: never mind
                 const l = out.reduce((a, x) => (x.id === e.id && (!a || x.t >= a.t) ? x : a), null);
-                if (l && l.kind === "game" && l.k === e.afk && !L.isAfk(l.sub)) { out = out.concat({ t: e.t, id: e.id, kind: "left", ...(l.bell !== undefined ? { bell: l.bell } : {}) }); continue; } // they were playing until now
+                if (l && l.kind === "game" && l.k === e.afk && !L.isAfkPlace(l.sub)) { out = out.concat({ t: e.t, id: e.id, kind: "left", ...(l.bell !== undefined ? { bell: l.bell } : {}) }); continue; } // they were playing until now
             }
             if (e.idle) { // after being AFK, "went offline" only counts if the log says they got on since
                 const l = out.reduce((a, x) => (x.id === e.id && (!a || x.t >= a.t) ? x : a), null), { idle, ...plain } = e;
@@ -356,12 +358,12 @@
             if (e.wait && now - e.t < e.wait) { hide.add(e); continue; } // maybe only an AFK rejoin: wait and see
             const p = last[e.id] || (last[e.id] = {});
             if (e.kind !== "game") { // straight after being AFK: they left or went offline without doing anything
-                if ((e.kind === "offline" && e.wait) || ((e.kind === "offline" || e.kind === "left") && p.game && (L.isAfk(p.game.sub) || L.isAfk(p.game.game)) && !(p.off && p.off.t > p.game.t))) hide.add(e);
+                if ((e.kind === "offline" && e.wait) || ((e.kind === "offline" || e.kind === "left") && p.game && (L.isAfkPlace(p.game.sub) || L.isAfk(p.game.game)) && !(p.off && p.off.t > p.game.t))) hide.add(e);
                 p.off = e; continue;
             }
             const back = p.off && p.off.t > (p.game ? p.game.t : 0) ? p.off : null, same = p.game && p.game.k === e.k;
             const again = same && (e.sub || "") === (p.game.sub || "") && (!back || e.t - back.t < RETURN), blip = !p.game && back && e.t - back.t < 15_000;
-            if (L.isAfk(e.sub) || L.isAfk(e.game) || again || blip) { hide.add(e); if (back && e.t - back.t < RETURN) hide.add(back); }
+            if (L.isAfkPlace(e.sub) || L.isAfk(e.game) || again || blip) { hide.add(e); if (back && e.t - back.t < RETURN) hide.add(back); }
             p.game = e;
         }
         return hide.size ? list.filter(e => !hide.has(e)) : list || [];
@@ -492,17 +494,18 @@
         for (let p = 0.05; p < 1; p += 0.05) { const c = L.mix(color, end, p); if (ok(c)) return c; }
         return end;
     };
-    // 4 colors in, a whole theme out
+    // 4 colors in, a whole theme out. What you pick is what you get: background, cards and buttons exactly, text and the
+    // in-between ones only moved as far as it takes to still see them (3:1)
     L.customTheme = function (g) {
         const pick = k => L.colorOr(g[k], globalThis.RoblarxDefaults().general[k]);
-        const bg = pick("customBg"), surface = pick("customCard"), accent = pick("customAccent"), text = L.readable(pick("customText"), [bg, surface], 7);
+        const bg = pick("customBg"), surface = pick("customCard"), accent = pick("customAccent"), text = L.readable(pick("customText"), [bg, surface], 3);
         const raised = L.mix(surface, text, 0.08);
         return {
-            light: light(bg) > 0.3, fixed: text !== pick("customText"),
+            light: light(text) < light(bg), fixed: /* dark text on a lighter page = Roblox's light side, so its icons always fit your text */ text !== pick("customText"),
             vars: {
                 "--rxc-bg": bg, "--rxc-surface": surface, "--rxc-raised": raised, "--rxc-border": L.mix(surface, text, 0.16), "--rxc-text": text,
-                "--rxc-muted": L.readable(L.mix(text, surface, 0.35), [bg, surface, raised], 4.5), "--rxc-accent": accent,
-                "--rxc-on-accent": L.contrast("#ffffff", accent) >= 3 ? "#ffffff" : "#101114", "--rxc-link": L.readable(accent, [bg, surface], 4.5),
+                "--rxc-muted": L.readable(L.mix(text, surface, 0.35), [bg, surface, raised], 3), "--rxc-accent": accent,
+                "--rxc-on-accent": L.contrast("#ffffff", accent) >= 3 ? "#ffffff" : "#101114", "--rxc-link": L.readable(accent, [bg, surface], 3),
             },
         };
     };

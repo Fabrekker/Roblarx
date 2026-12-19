@@ -245,7 +245,7 @@ static class Helper
     }
     // "Everyone" picked, here or in Roblarx's own Activity log? Otherwise only your bell people are written down
     static bool LogsEveryone(Dictionary<string, object> cfg) { return Pref("activityEveryone", false) || On(cfg, "everyone", false); }
-    static string SubText(Dictionary<string, object> c) { string s = Convert.ToString(c["sub"]); return s != "" ? "Sub-place: " + s : (bool)c["moved"] ? "Main place" : ""; }
+    static string SubText(Dictionary<string, object> c) { string s = Convert.ToString(c["sub"]); return s != "" ? "Sub-place: " + s : (bool)c["moved"] ? "Main Game" : ""; }
     // Got on and went from the main place straight to the AFK world: their "joined" from a moment ago goes
     static void NeverMind(string id, string universe)
     {
@@ -283,7 +283,7 @@ static class Helper
             {
                 Dictionary<string, object> d; try { d = Json.Deserialize<Dictionary<string, object>>(all[i]); } catch { continue; }
                 if (Now() - Convert.ToInt64(d["t"]) > Return) break; if (Convert.ToString(d["id"]) != id) continue;
-                if (since > 0) { object w; long held = d.TryGetValue("wait", out w) ? Convert.ToInt64(w) : 0; if (Convert.ToInt64(d["t"]) >= since && !(held > 0 && d.ContainsKey("game") && Now() - Convert.ToInt64(d["t"]) >= held) && !(d.ContainsKey("sub") && Convert.ToString(d["sub"]) != "Main place")) { all.RemoveAt(i); cut = true; } continue; } // another real sub-place in between stays
+                if (since > 0) { object w; long held = d.TryGetValue("wait", out w) ? Convert.ToInt64(w) : 0; if (Convert.ToInt64(d["t"]) >= since && !(held > 0 && d.ContainsKey("game") && Now() - Convert.ToInt64(d["t"]) >= held) && !(d.ContainsKey("sub") && !Convert.ToString(d["sub"]).StartsWith("Main "))) { all.RemoveAt(i); cut = true; } continue; } // another real sub-place in between stays
                 if (d.ContainsKey("game")) { if (onlyOffline) continue; break; }
                 if (!onlyOffline || Convert.ToString(d["what"]) == "went offline") { all.RemoveAt(i); cut = true; }
             }
@@ -377,12 +377,12 @@ static class Helper
             if (!e.ContainsKey("game")) // straight after being AFK: they left or went offline without doing anything
             {
                 string what = get(e, "what"); bool gone = what == "went offline" || what == "left their game";
-                if ((what == "went offline" && get(e, "wait") != "") || (gone && last != null && (IsAfk(get(last, "sub")) || IsAfk(get(last, "game"))) && (o == null || at(o) <= at(last)))) hide.Add(e);
+                if ((what == "went offline" && get(e, "wait") != "") || (gone && last != null && (IsAfk(get(last, "sub")) || IsAfkGame(get(last, "game"))) && (o == null || at(o) <= at(last)))) hide.Add(e);
                 off[id] = e; continue;
             }
             if (o != null && last != null && at(o) <= at(last)) o = null;
             bool same = last != null && get(last, "k") == get(e, "k"), again = same && sub == get(last, "sub") && (o == null || at(e) - at(o) < Return), blip = last == null && o != null && at(e) - at(o) < 15000;
-            if (IsAfk(sub) || IsAfk(get(e, "game")) || again || blip) { hide.Add(e); if (o != null && at(e) - at(o) < Return) hide.Add(o); }
+            if (IsAfk(sub) || IsAfkGame(get(e, "game")) || again || blip) { hide.Add(e); if (o != null && at(e) - at(o) < Return) hide.Add(o); }
             game[id] = e;
         }
         return hide.Count == 0 ? list : list.Where(e => !hide.Contains(e)).ToList();
@@ -511,7 +511,9 @@ static class Helper
     // "joined" again; a short blip offline isn't "online" again
     const long Return = 600000;
     static readonly Dictionary<string, string> leftGame = new Dictionary<string, string>(), leftAfk = new Dictionary<string, string>(), subNow = new Dictionary<string, string>(); // id -> "universe|when they left it|its sub-place", the same for AFK worlds only, id -> the sub-place they're in
-    static bool IsAfk(string sub) { return Regex.IsMatch(sub, "(^|[^a-z])afk", RegexOptions.IgnoreCase); } // AFK worlds make people rejoin again and again
+    static bool IsAfkGame(string name) { return Regex.IsMatch(name, @"(^|[^a-z])(afk|a\.\s?f\.\s?k|a f k([^a-z]|$)|away from (the )?keyboard)", RegexOptions.IgnoreCase); } // a whole game that's called AFK
+    // A part of a game where people only idle: "AFK World", "Volleyball Legends: Idle", "Idle Zone" (the same rule as in Roblarx)
+    static bool IsAfk(string sub) { return IsAfkGame(sub) || Regex.IsMatch(sub, @"(^|[-\u2013\u2014|:\u2022(\[]\s*)(the\s+)?(idle|idling|idlers?|inactive|away)(\s+(world|place|zone|area|room|lobby|server|map|farm|spot|land|island|lounge|corner|realm|dimension|hub|mode|chamber|grounds?|space|spawn))?\s*\d*\s*[)\]]?\s*$", RegexOptions.IgnoreCase); }
     static readonly Dictionary<string, long> offAt = new Dictionary<string, long>();
     // AFKers: since when someone is AFK, through every rejoin ("when|seen starting?|game"). Shared with Roblarx both ways
     static readonly Dictionary<string, string> afkOn = new Dictionary<string, string>();
@@ -574,7 +576,7 @@ static class Helper
                 }
                 last[id] = now;
                 string type = f("userPresenceType"), uni = f("universeId"), named = type == "2" ? SubPlace(uni, f("placeId"), f("rootPlaceId")) : "", left, wasSub; long off;
-                string sub = named == "" && type == "2" && IsAfk(f("lastLocation")) ? "AFK" : named; // a game that's called AFK counts as an AFK world
+                string sub = named == "" && type == "2" && IsAfkGame(f("lastLocation")) ? "AFK" : named; // a game that's called AFK counts as an AFK world
                 var old = (was ?? "").Split('|'); string wasType = old[0], wasUni = old.Length > 1 ? old[1] : "";
                 bool knew = subNow.TryGetValue(id, out wasSub); if (!knew) wasSub = sub; subNow[id] = sub;
                 if (wasType == "2" && type != "2") leftGame[id] = wasUni + "|" + Now() + "|" + wasSub;
@@ -682,7 +684,7 @@ static class Helper
         {
             Func<string, string> part = k => { object v; string s = msg.TryGetValue(k, out v) && v != null ? Convert.ToString(v) : ""; return s.Length > 200 ? s.Substring(0, 200) : s; };
             bool ok = SendsAll && Regex.IsMatch(part("id"), @"^\d{1,19}$") && part("title") != "" && Popup.Send(part("id"), part("title"), part("sub"), part("small")) == "";
-            if (ok) Note("notification: shown by Windows (from the browser)");
+            if (ok) Note("notification: shown by Windows (from the browser)" + Popup.Now());
             return new Dictionary<string, object> { { "shown", ok } };
         }
         if (Convert.ToString(ty) == "prefs") // the same switch, flipped in Roblarx (Settings > Notifications)

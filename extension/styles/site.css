@@ -48,6 +48,10 @@ html.roblarx-site body.light-theme :is(.light-theme, .color-mode-light, .color-m
     --color-action-link-foreground: var(--rx-text) !important;
     --color-system-emphasis: var(--rx-accent) !important;
 }
+/* During a color change: everything at once, no slow fades next to fast ones */
+html.roblarx-recolor, html.roblarx-recolor *, html.roblarx-recolor *::before, html.roblarx-recolor *::after { transition: none !important; }
+/* The friends row takes the page's colors from the theme itself, so it changes in the same frame */
+html.roblarx-site .roblarx-row { --rxh-page: var(--rx-bg) !important; --rxh-color: var(--rx-text) !important; }
 /* The few parts Roblox paints without its slots */
 html.roblarx-site body .filter-select.btn-primary-md { background-color: var(--rx-text) !important; border-color: var(--rx-text) !important; color: var(--rx-bg) !important; }
 html.roblarx-site body .filter-select.btn-primary-md span { color: var(--rx-bg) !important; }

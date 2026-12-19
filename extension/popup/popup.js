@@ -215,9 +215,12 @@
         const take = rows => { sorted = L.withoutAfk(rows).slice().sort((a, b) => b.t - a.t); nextAt = new Map(); const later = {}; for (const e of sorted) { nextAt.set(e, later[e.id] || 0); later[e.id] = e.t; } }; // when each entry's person did their next thing
         take(all);
         let playing = (id && (await store.get(`play:${id}`))) || {};
-        // AFKers: who's AFK right now, with a clock that runs. Follows Bell / Everyone; gone when nobody is
-        const afkList = el("div", { class: "afklist" }), tracker = card(el("h2", { class: "lab" }, "AFKers"), afkList);
-        const drawAfk = () => { const now = Date.now(), who = L.afkNow(playing, everyone ? [...names.keys()] : [...belled], now); tracker.hidden = !who.length; list.classList.toggle("is-shorter", !!who.length); afkList.replaceChildren(...who.map(a => el("div", { class: "afkrow" }, el("b", { text: names.get(a.id) || "Someone" }), el("span", { text: a.game }), el("time", { "data-t": a.t, "data-exact": a.exact ? "1" : "", title: a.exact ? "AFK since " + clock.format(new Date(a.t)) : "AFK for at least this long", text: L.ticking(now - a.t, a.exact) })))); };
+        // AFKers: a tab under the log with who's AFK right now and a clock that runs. Follows Bell / Everyone. Opens and closes (remembered), Hide on the tab = not there
+        const afkList = el("div", { class: "afklist" }), afkCount = el("span", { class: "afkcount" }), afkHide = el("button", { class: "afkhide", type: "button", text: "Hide", "aria-label": "Hide AFKers", onclick: e => { e.preventDefault(); e.stopPropagation(); showAfk(false); } }), afkBack = el("button", { class: "afkback", type: "button", text: "Show AFKers", onclick: () => showAfk(true) });
+        const tracker = el("details", { class: "card afkfold", open: ui2.afkOpen !== false }, el("summary", {}, el("span", { text: "AFKers" }), afkCount, afkHide), afkList), showAfk = on => { settings.general.afkers = on; save(); size(); };
+        tracker.addEventListener("toggle", () => { const open = tracker.open; if ((ui2.afkOpen !== false) !== open) { ui2.afkOpen = open; saveUi(); } size(); });
+        const size = () => { const shows = settings.general.afkers !== false; tracker.hidden = !shows; afkBack.hidden = shows; list.classList.toggle("has-tab", shows && !tracker.open); list.classList.toggle("is-shorter", shows && tracker.open); };
+        const drawAfk = () => { const now = Date.now(), who = L.afkNow(playing, everyone ? [...names.keys()] : [...belled], now); size(); afkCount.textContent = String(who.length); afkCount.classList.toggle("is-some", who.length > 0); afkList.replaceChildren(...(who.length ? [] : [el("div", { class: "afkrow" }, el("span", { text: "Nobody's AFK right now" }))]), ...who.map(a => el("div", { class: "afkrow" }, el("b", { text: names.get(a.id) || "Someone" }), el("span", { text: a.game }), el("time", { "data-t": a.t, "data-exact": a.exact ? "1" : "", title: a.exact ? "AFK since " + clock.format(new Date(a.t)) : "AFK for at least this long", text: L.ticking(now - a.t, a.exact) })))); };
         const beat = setInterval(() => { if (!list.isConnected && started) return clearInterval(beat); started = started || list.isConnected; for (const t of afkList.querySelectorAll("time")) t.textContent = L.ticking(Date.now() - t.dataset.t, t.dataset.exact); }, 1000); let started = false;
         const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }), weekday = new Intl.DateTimeFormat("en-US", { weekday: "long" }), monthDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
         const list = el("div", { class: "actlist" }), tip = el("div", { class: "acttip", role: "tooltip", hidden: true }), STEP = 60;
@@ -274,6 +277,7 @@
         };
         list.addEventListener("mouseover", ev => { const g = ev.target.closest(".actgame"); if (g) show(g); else shut(); });
         list.addEventListener("focusin", ev => { const g = ev.target.closest(".actgame"); if (g) show(g); });
+        document.addEventListener("pointerdown", ev => { if (open && !open.contains(ev.target)) shut(); }, true); // a click anywhere else closes it
         list.addEventListener("focusout", shut); list.addEventListener("mouseleave", shut);
         list.addEventListener("scroll", () => { shut(); if (made < items.length && list.scrollTop + list.clientHeight > list.scrollHeight - 300) more(); }, { passive: true });
         // "Delete stats after N days", the same setting as in the helper
@@ -291,7 +295,7 @@
         const games = el("label", { class: "actgames" }, el("input", { type: "checkbox", checked: gamesOnly, onchange: e => { gamesOnly = e.target.checked; saveUi(); fill(); } }), "Games only");
         fill();
         chrome.storage.onChanged.addListener((ch, area) => { if (area !== "local" || !list.isConnected) return; const pl = ch[`play:${id}`]; if (pl) { playing = pl.newValue || {}; drawAfk(); } const c = ch[`activity:${id}`]; if (!c) return; const at = list.scrollTop; take(c.newValue || []); if (at < 40) fill(); }); // new entries show up while you look
-        return [el("div", { class: "acthead" }, who, games), card(list), tracker, keep, tip];
+        return [el("div", { class: "acthead" }, who, games), card(list), tracker, afkBack, keep, tip];
     }
 
     function lookPart() {
@@ -317,6 +321,16 @@
         ];
     }
 
+    // While you pick a color: straight to the open Roblox tabs, once per frame, without saving each step (that stuttered)
+    let lookTabs = null, lookDue = 0;
+    function lookNow() {
+        if (lookDue) return; lookDue = requestAnimationFrame(async () => {
+            lookDue = 0; if (!chrome.tabs || !chrome.tabs.query) return;
+            lookTabs = lookTabs || chrome.tabs.query({ url: "https://www.roblox.com/*", discarded: false }).catch(() => []);
+            const g = settings.general, look = { theme: g.theme, site: g.site }; for (const c of [...S.customColors, ...S.statusColors]) look[c.key] = g[c.key];
+            for (const t of await lookTabs) chrome.tabs.sendMessage(t.id, { type: "look", look }).catch(() => { });
+        });
+    }
     // The Custom theme: 4 colors, shown right away here and on open Roblox tabs while you pick
     function customPart() {
         const g = settings.general, note = el("small", { class: "fixed" });
@@ -327,7 +341,8 @@
             const pick = el("input", { type: "color", "aria-label": `${c.label} color` }), box = el("span", { class: "box" }, pick);
             pick.value = L.colorOr(g[c.key], c.default);
             box.style.background = pick.value;
-            pick.addEventListener("input", () => { box.style.background = g[c.key] = pick.value; show(); clearTimeout(t); t = setTimeout(save, 120); });
+            pick.addEventListener("input", () => { box.style.background = g[c.key] = pick.value; show(); lookNow(); clearTimeout(t); t = setTimeout(save, 500); });
+            pick.addEventListener("change", () => { clearTimeout(t); save(); }); // picked: saved right away, also when the popup closes now
             return el("label", { class: "swatch", title: `Pick the ${c.label.toLowerCase()} color` }, box, c.label);
         })), note];
     }
@@ -340,7 +355,7 @@
             const face = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect x="15" y="12" width="18" height="17" rx="3.5" fill="#c9ccd3"/><path d="M9 48v-9a8 8 0 0 1 8-8h14a8 8 0 0 1 8 8v9z" fill="#8f949e"/><path d="M20 19v3M28 19v3" stroke="#272930" stroke-width="2.400" stroke-linecap="round"/></svg>', "image/svg+xml").documentElement;
             const item = el("label", { class: "circle", title: `Pick the ${c.label} color` }, el("span", { class: "ring" }, document.importNode(face, true), pick), c.label);
             const show = () => { pick.value = L.colorOr(g[c.key], c.default); item.style.setProperty("--c", pick.value); };
-            pick.addEventListener("input", () => { item.style.setProperty("--c", pick.value); });
+            pick.addEventListener("input", () => { item.style.setProperty("--c", pick.value); g[c.key] = pick.value; lookNow(); });
             pick.addEventListener("change", () => { g[c.key] = pick.value; save(); show(); });
             show();
             return { item, show };

@@ -174,13 +174,15 @@ select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--rx-border
 .acttime { flex: none; width: 54px; font-size: 11.5px; color: var(--rx-muted); }
 .actbell { flex: none; font-size: 10px; margin-left: auto; }
 .actgame { position: relative; color: inherit; text-decoration: underline dotted color-mix(in srgb, var(--rx-text) 45%, transparent); text-underline-offset: 3px; cursor: pointer; }
-.acttip { display: grid; position: fixed; pointer-events: none; z-index: 20; width: 200px; box-sizing: border-box; padding: 8px 10px; border-radius: 9px; background: var(--rx-raised); border: 1px solid var(--rx-border); box-shadow: 0 8px 20px rgba(0,0,0,.45); font-size: 11.5px; line-height: 1.45; white-space: normal; }
+.acttip { display: grid; position: fixed; pointer-events: none; z-index: 20; width: 236px; box-sizing: border-box; padding: 11px 0 12px; border-radius: 14px; overflow: hidden; background: var(--rx-surface); border: 1px solid var(--rx-border); box-shadow: 0 14px 34px rgba(0,0,0,.5); font-size: 12.5px; line-height: 1.45; white-space: normal; }
 .acttip[hidden] { display: none; }
-.acttip b { font-size: 12.5px; }
+.acttip b { font-size: 15px; }
+.acttip > :not(.actpic) { margin-left: 13px; margin-right: 13px; }
+.acttip:has(.actpic img) { padding-top: 0; }
 .actlink { color: var(--rx-link, var(--rx-accent)); margin-top: 2px; }
 .actpic:empty { display: none; }
-.actpic img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; margin-bottom: 6px; }
-.actroblox { color: var(--rx-muted); font-size: 11px; line-height: 1.35; margin: 2px 0 4px; }
+.actpic img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; margin-bottom: 9px; }
+.actroblox { color: var(--rx-muted); font-size: 12px; line-height: 1.35; margin-top: 3px; margin-bottom: 6px; }
 .actroblox:empty { display: none; }
 .acttip { white-space: normal; overflow-wrap: anywhere; }
 .actsubplace { display: block; font-size: 11.5px; font-weight: 400; color: var(--rx-muted); } /* "Sub-place: AFK World" */
@@ -191,12 +193,26 @@ select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--rx-border
 .testsaid.is-ok { color: #7ee2a8; }
 .testsaid.is-bad { color: #ff8a80; }
 .acthead { align-items: center; }
+.actlist.has-tab { height: 344px; }
 .actlist.is-shorter { height: 272px; }
 .actlist.is-empty { display: grid; place-content: center; justify-items: center; gap: 4px; text-align: center; font-size: 13px; color: var(--rx-muted); }
 .actlist.is-empty b { font-size: 15px; color: var(--rx-text); }
 .actlist.is-empty small { font-size: 12px; opacity: .8; }
 .card[hidden] { display: none; }
-.afklist { max-height: 76px; overflow-y: auto; padding: 0 12px 8px; scrollbar-width: thin; scrollbar-color: var(--rx-border) transparent; }
+/* AFKers: a tab that opens and closes */
+.afkfold[hidden] { display: none; }
+.afkfold summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 9px 13px; font-size: 13.5px; font-weight: 700; cursor: pointer; border-radius: 12px; }
+.afkfold summary::-webkit-details-marker { display: none; }
+.afkhide { margin-left: auto; padding: 1px 8px; border-radius: 7px; font-size: 12px; font-weight: 600; color: var(--rx-muted); }
+.afkhide:hover { background: var(--rx-raised); color: var(--rx-text); }
+.afkback { display: block; margin: 7px 14px 0 auto; font-size: 12px; font-weight: 600; color: var(--rx-muted); }
+.afkback:hover { color: var(--rx-text); }
+.afkback[hidden] { display: none; }
+.afkfold summary::after { content: ""; margin-left: 4px; width: 7px; height: 7px; border: solid var(--rx-muted); border-width: 2px 2px 0 0; transform: rotate(45deg); transition: transform .15s; }
+.afkfold[open] summary::after { transform: rotate(135deg); }
+.afkcount { min-width: 20px; box-sizing: border-box; padding: 1px 6px; border-radius: 10px; background: color-mix(in srgb, var(--rx-muted) 25%, transparent); color: var(--rx-muted); font-size: 11.5px; text-align: center; }
+.afkcount.is-some { background: var(--rx-accent); color: var(--rx-on-accent); }
+.afklist { box-sizing: border-box; min-height: 34px; max-height: 72px; overflow-y: auto; padding: 0 12px 8px; scrollbar-width: thin; scrollbar-color: var(--rx-border) transparent; }
 .afkrow { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; font-size: 13px; }
 .afkrow span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--rx-muted); }
 .afkrow time { font-variant-numeric: tabular-nums; font-weight: 600; }

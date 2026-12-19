@@ -14,7 +14,7 @@
 
     // get(id) -> { friend, presence, play, also: [{ id, name, username, head }], pinned } or null; tileOf(id) -> the hovered tile
     R.friendCard = function ({ get, tileOf, onClose, font }) {
-        const FULL = 500; // about how tall a card with every detail is
+        const FULL = 486; // about how tall a card with every detail is
         let id = null, placed = null, onCard = false, away = false, sig = "", lastY = 0, side = "", openTimer, closeTimer, games = {};
         const card = el("div", { class: "roblarx-gamecard", hidden: true });
         card.style.fontFamily = font || "";
@@ -58,27 +58,39 @@
                     el("span", { class: "roblarx-gc-pname", text: a.name }),
                     a.username && a.username !== a.name ? el("span", { class: "roblarx-gc-user", text: `@${a.username}` }) : null)),
                 list.length > 4 ? el("span", { class: "roblarx-gc-more", text: `+${list.length - 4} more` }) : null);
-            // The last game: a link to its Roblox page; hovering it shows a small preview (picture, name, players)
+            // What a game's card says: who made it, what it is, how many play it
+            const aboutGame = g => [
+                g.by ? el("div", { class: "roblarx-gc-by", text: `By ${g.by}` }) : null,
+                g.about ? el("p", { class: "roblarx-gc-about", text: g.about }) : null,
+                el("div", { class: "roblarx-gc-counts" }, el("span", {}, icon(PERSON), `${L.shortNumber(g.playing)} playing`), L.likedText(g.up, g.down) ? el("span", {}, icon(THUMB), L.likedText(g.up, g.down)) : null)];
+            // The last game: a link to its Roblox page; hovering it opens the game's own card next to this one
+            let beside = null;
             const lastGame = w => {
                 if (!/^\d+$/.test(w.k)) return w.n || "A game (kept private)";
                 const a = el("a", { class: "roblarx-gc-game", href: w.pl ? `https://www.roblox.com/games/${w.pl}` : "#", text: w.n || "This game" });
-                const peek = el("div", { class: "roblarx-gc-peek", hidden: true });
+                const peek = beside = el("div", { class: "roblarx-gc-peek", hidden: true });
                 let on = false;
+                // Right of the card, or left when there's no room; moved up as far as it takes to fit the window
+                const put = () => {
+                    const c = card.getBoundingClientRect(), right = innerWidth - c.right >= peek.offsetWidth + 18 || innerWidth - c.right >= c.left;
+                    peek.classList.toggle("is-left", !right);
+                    peek.style.top = `${Math.round(Math.max(8 - c.top, Math.min(0, innerHeight - 8 - c.top - peek.offsetHeight)))}px`;
+                };
                 const fill = info => {
                     if (!info) return;
                     if (!w.pl && info.place) a.href = `https://www.roblox.com/games/${info.place}`;
                     if (!w.n) a.textContent = info.name;
-                    peek.replaceChildren(info.image ? el("img", { src: info.image, alt: "" }) : null, el("div", { class: "roblarx-gc-peek-text" }, el("b", { text: info.name }), el("span", { text: `${L.shortNumber(info.playing)} playing${info.up ? ` · ${L.likedText(info.up, info.down)}` : ""}` })));
+                    peek.replaceChildren(el("div", { class: "roblarx-gc-img" }, info.image ? el("img", { src: info.image, alt: "" }) : null), el("div", { class: "roblarx-gc-body" }, el("div", { class: "roblarx-gc-title", text: info.name }), ...aboutGame(info).filter(Boolean)));
+                    if (!peek.hidden) put();
                 };
-                a.addEventListener("pointerenter", () => { on = true; peek.hidden = false; if (!peek.childElementCount) { peek.textContent = "Loading..."; R.api.game(w.k, fill).then(fill, () => { peek.textContent = "Couldn't load the game"; }); } });
+                a.addEventListener("pointerenter", () => { on = true; peek.hidden = false; if (!peek.childElementCount) { const note = text => peek.replaceChildren(el("div", { class: "roblarx-gc-img" }), el("div", { class: "roblarx-gc-body" }, el("div", { class: "roblarx-gc-by", text }))); note("Loading..."); R.api.game(w.k, fill).then(fill, () => { note("Couldn't load the game"); }); } put(); });
                 a.addEventListener("pointerleave", () => { on = false; setTimeout(() => { if (!on) peek.hidden = true; }, 120); });
                 a.addEventListener("click", e => { if (a.getAttribute("href") === "#") e.preventDefault(); });
-                return el("span", { class: "roblarx-gc-gamewrap" }, a, peek);
+                return el("span", { class: "roblarx-gc-gamewrap" }, a);
             };
             const row = (label, value) => el("div", { class: `roblarx-gc-row ${typeof value === "string" || value.classList.contains("roblarx-gc-gamewrap") ? "" : "is-people"}` }, el("span", { class: "roblarx-gc-label", text: label }), typeof value === "string" ? el("span", { class: "roblarx-gc-time", text: value }) : value);
             const facts = g ? [["Genre", g.genre], ["Updated", L.agoText(g.updated, Date.now())]].filter(x => x[1]) : [];
-            const sub = L.inSubPlace(p) ? L.subText({ sub: (d.play && d.play.pp === String(p.placeId) && d.play.sub) || p.sub || "..." }) : "";
-            const liked = g ? L.likedText(g.up, g.down) : "";
+            const sub = L.inSubPlace(p) ? L.subText({ sub: (d.play && d.play.pp === String(p.placeId) && d.play.sub) || p.sub || "..." }) : kind === "game" && p.placeId && p.rootPlaceId ? "Main Game" : ""; // which part of the game they're in, kept current while the card is open
             const canJoin = L.canJoin(p);
             // The game (picture + name): opens the game's own page (About). Never joins: only Join does
             const gamePlace = (g && g.place) || p.rootPlaceId || p.placeId || "", gamePage = gamePlace ? `https://www.roblox.com/games/${gamePlace}` : "";
@@ -90,11 +102,7 @@
                         ? [
                             toGame(el("div", { class: "roblarx-gc-title", text: (g && g.name) || p.lastLocation || "In game" })),
                             sub ? el("div", { class: "roblarx-gc-sub", text: sub }) : null,
-                            g && g.by ? el("div", { class: "roblarx-gc-by", text: `By ${g.by}` }) : null,
-                            g && g.about ? el("p", { class: "roblarx-gc-about", text: g.about }) : null,
-                            g ? el("div", { class: "roblarx-gc-counts" },
-                                el("span", {}, icon(PERSON), `${L.shortNumber(g.playing)} playing`),
-                                liked ? el("span", {}, icon(THUMB), liked) : null) : null,
+                            ...(g ? aboutGame(g) : []),
                             facts.length ? el("dl", { class: "roblarx-gc-facts" }, facts.map(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]).flat()) : null,
                         ]
                         : [
@@ -122,9 +130,9 @@
                                         a.username && a.username !== a.name ? el("span", { class: "roblarx-gc-user", text: `@${a.username}` }) : null)),
                                     list.length > 4 ? el("span", { class: "roblarx-gc-more", text: `+${list.length - 4} more` }) : null));
                         })) : null),
-                canJoin ? el("div", { class: "roblarx-gc-actions" }, el("a", { class: "roblarx-gc-join", href: L.joinLink(d.friend.id), text: `Join ${name}` })) : null,
+                canJoin ? el("div", { class: "roblarx-gc-actions" }, el("a", { class: "roblarx-gc-join", "data-who": name, "data-game": p.lastLocation || null, href: L.joinLink(d.friend.id), text: `Join ${name}` })) : null,
                 uni && !canJoin ? el("div", { class: "roblarx-gc-why", text: "You can't join them right now (their privacy settings)" }) : null,
-            ].filter(Boolean));
+            ].filter(Boolean)); if (beside) card.append(beside); // next to the card, so nothing cuts it off
             card.hidden = false;
             place(!!uni);
             if (uni && games[uni] === undefined) {
@@ -165,6 +173,8 @@
             if (onCard || (tileOf(id) || card).contains(e.target)) { clearTimeout(closeTimer); away = false; } else if (!away && !pending) { away = true; leave(); } // pending = on someone else already: theirs opens instead
         };
         const onGone = () => { onCard = false; if (!card.hidden) leave(); }; // the mouse left the window
+        const onPress = e => { if (!card.hidden && !card.contains(e.target)) hide(); }; // a click anywhere else closes it (and the game next to it)
+        document.addEventListener("pointerdown", onPress, true);
         document.addEventListener("pointermove", onMove, { passive: true });
         document.addEventListener("pointerover", onMove, { passive: true }); // also fires when the card changes under a still mouse
         document.documentElement.addEventListener("pointerleave", onGone);
@@ -180,7 +190,7 @@
         return {
             show, leave, hide, isOpen: () => !card.hidden,
             refresh: () => { if (!card.hidden) draw(); },
-            destroy() { hide(); clearInterval(fresh); document.removeEventListener("keydown", onKey); document.removeEventListener("pointermove", onMove); document.removeEventListener("pointerover", onMove); document.documentElement.removeEventListener("pointerleave", onGone); window.removeEventListener("scroll", onScroll); card.remove(); },
+            destroy() { hide(); clearInterval(fresh); document.removeEventListener("keydown", onKey); document.removeEventListener("pointermove", onMove); document.removeEventListener("pointerdown", onPress, true); document.removeEventListener("pointerover", onMove); document.documentElement.removeEventListener("pointerleave", onGone); window.removeEventListener("scroll", onScroll); card.remove(); },
         };
     };
 })();

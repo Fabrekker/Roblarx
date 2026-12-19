@@ -66,8 +66,10 @@
                 settings: [{ key: "keepSponsored", type: "toggle", label: "Keep sponsored games", hint: "Small sponsored game tiles stay; the big banner and other ads still go", default: false }],
                 info: ["Hides: the Home banner, the side-menu promo and sponsored games (\"Ad\" / \"Sponsored\") on Home and in search.","Keep the small ones: turn on \"Keep sponsored games\".","Safe: it only hides them on your screen. Nothing is sent to Roblox."] },
             { id: "activity", tab: "website", label: "Activity log", hint: "What your friends have been playing, and how long it's kept", group: "general", toggle: "activityLog", default: true, extra: "activity",
-                settings: [{ own: true, key: "keepDays", type: "number", label: "Delete stats after", unit: "days", hint: "0 = indefinite (never deleted)", default: 3, min: 0, max: 3650 }], // own: the page draws this one itself, next to the list
+                settings: [{ own: true, key: "keepDays", type: "number", label: "Delete stats after", unit: "days", hint: "0 = indefinite (never deleted)", default: 3, min: 0, max: 3650 },
+                    { own: true, key: "afkers", type: "toggle", label: "Show AFKers", hint: "Who's AFK, under the activity log", default: true }], // own: the page draws this one itself, next to the list
                 info: ["What: friends' past play sessions (for stats and offline details) and the Activity log. The helper follows the same number.", "Not touched: your settings, pins, colors and layout are never deleted by this.", "0 = indefinite: kept until you change this (browsers still limit how much an extension can store, so there is a very high safety cap).", "Kept: on your PC only, in your browser's storage. Never uploaded."] },
+            { id: "joinPop", tab: "website", label: "Joining pop-up", hint: "Shows while Roblox loads after you click Join", group: "general", toggle: "joinPop", default: true },
             { id: "site", tab: "website", label: "Theme the whole website", hint: "Your theme colors Roblox too (pick one in Look)", group: "general", toggle: "site", default: true },
             {
                 id: "alerts", tab: "settings", label: "Notifications", hint: "When friends you pick get on or join a game",

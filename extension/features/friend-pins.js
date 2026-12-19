@@ -97,8 +97,16 @@
                 if (order.join() !== st.order.join()) { st.order = order; redraw(true); }
             }
             if (changes[playKey()]) { st.play = changes[playKey()].newValue || {}; refreshCard(); }
-            if (changes.settings) R.settings.load().then(() => { R.theme.applyAll(); restartBackup(); setTimeout(repaint, 60); if (isHome()) syncHome(); redraw(true); });
+            if (changes.settings) R.settings.load().then(() => {
+                R.theme.applyAll(); setTimeout(repaint, 60); const now = notLook(); if (now === rest) return; rest = now; // only colors changed: nothing to redraw
+                restartBackup(); if (isHome()) syncHome(); redraw(true);
+            });
         });
+        const LOOK = ["theme", "site", ...globalThis.RoblarxSchema.customColors.map(c => c.key), ...globalThis.RoblarxSchema.statusColors.map(c => c.key)];
+        const notLook = () => { const { general, ...more } = R.settings.all, g = { ...general }; for (const k of LOOK) delete g[k]; return JSON.stringify([g, more]); };
+        let rest = notLook();
+        const lookNow = e => { try { Object.assign(R.settings.all.general, JSON.parse(e.detail)); R.theme.applyAll(); } catch { } }; // a color is being picked in the popup
+        document.addEventListener("roblarx:look", lookNow); cleanups.push(() => document.removeEventListener("roblarx:look", lookNow));
 
         // Missed their start? Their newest badge may tell they were already on. Asked once per person, only when you hover them.
         const asked = new Set();

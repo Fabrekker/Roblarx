@@ -536,6 +536,7 @@ class Win : Window
         }) { IsBackground = true }.Start();
     }
     // The Activity list on the right of the helper menu: what people did, newest first, for the time you pick
+    Action afkNow; // draws the AFKers tab again right away
     List<Dictionary<string, object>> shotActivity; List<object[]> shotAfk; bool shotSaved; // pictures only
     UIElement ActivityPanel()
     {
@@ -544,7 +545,15 @@ class Win : Window
         var scroll = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Visible, Height = 518 }; Slim(scroll); // the bar is always there, also when everything fits
         // AFKers: who's AFK right now, with a clock that runs. Follows Bell / Everyone; gone when nobody is
         var afkRows = new StackPanel(); var clocks = new List<KeyValuePair<TextBlock, object[]>>();
-        var afkBox = Box(new StackPanel { Children = { T("AFKers", 13, true, Ink, new Thickness(2, 0, 0, 3)), Slim(new ScrollViewer { Content = afkRows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 66 }) } }, new Thickness(0, 8, 0, 0));
+        // A tab: a click on its name opens and closes it (remembered); Hide takes it away, "Show AFKers" under the log brings it back
+        var afkNumber = T("0", 11.5, true, Quiet, new Thickness(0)); var afkPill = new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(7, 1, 7, 2), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Child = afkNumber };
+        var afkArrow = new System.Windows.Shapes.Path { Data = Geometry.Parse("M0 0 L5 5 L10 0"), Stroke = Quiet, StrokeThickness = 1.8, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), RenderTransformOrigin = new Point(.5, .5) }; DockPanel.SetDock(afkArrow, Dock.Right);
+        var afkHead = new DockPanel { Background = Brushes.Transparent, Cursor = Cursors.Hand, Children = { afkArrow } };
+        var afkHide = T("Hide", 12, true, Quiet, new Thickness(8, 0, 12, 0)); afkHide.MouseEnter += (x, e) => afkHide.Foreground = Ink; afkHide.MouseLeave += (x, e) => afkHide.Foreground = Quiet; DockPanel.SetDock(afkHide, Dock.Right); afkHead.Children.Add(afkHide);
+        afkHead.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { T("AFKers", 13, true, Ink, new Thickness(2, 0, 0, 0)), afkPill } });
+        var afkBack = T("Show AFKers", 12, true, Quiet, new Thickness(0, 7, 4, 0), TextAlignment.Right); afkBack.Cursor = Cursors.Hand; afkBack.HorizontalAlignment = HorizontalAlignment.Right; afkBack.MouseEnter += (x, e) => afkBack.Foreground = Ink; afkBack.MouseLeave += (x, e) => afkBack.Foreground = Quiet;
+        var afkBody = Slim(new ScrollViewer { Content = afkRows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 66, Margin = new Thickness(0, 5, 0, 0) });
+        var afkBox = Box(new StackPanel { Children = { afkHead, afkBody } }, new Thickness(0, 8, 0, 0)); afkBox.Padding = new Thickness(14, 9, 14, 9);
         Action drawAfk = () =>
         {
             var who = shotAfk ?? Helper.AfkNow(Helper.Pref("activityEveryone", false)); afkRows.Children.Clear(); clocks.Clear();
@@ -554,7 +563,10 @@ class Win : Window
                 var line = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 13, Foreground = Ink, Margin = new Thickness(2, 2, 0, 2) }; line.Inlines.Add(Span(Convert.ToString(a[0]), 13, true)); var g = Span("  " + Convert.ToString(a[1]), 12, false); g.Foreground = Quiet; g.FontSize = 12; line.Inlines.Add(g);
                 var row = new DockPanel(); DockPanel.SetDock(time, Dock.Right); row.Children.Add(time); row.Children.Add(line); afkRows.Children.Add(row); clocks.Add(new KeyValuePair<TextBlock, object[]>(time, a));
             }
-            afkBox.Visibility = who.Count == 0 ? Visibility.Collapsed : Visibility.Visible; scroll.Height = who.Count == 0 ? 518 : 518 - 54 - Math.Min(who.Count, 3) * 22;
+            bool show = Helper.Pref("showAfkers", true), open = Helper.Pref("afkOpen", true); int lines = Math.Max(1, Math.Min(who.Count, 3));
+            if (who.Count == 0) afkRows.Children.Add(T("Nobody's AFK right now", 12.5, false, Quiet, new Thickness(2, 1, 0, 2)));
+            afkNumber.Text = who.Count.ToString(); afkPill.Background = who.Count > 0 ? Blue : C("#3a3d46"); afkNumber.Foreground = who.Count > 0 ? Brushes.White : Quiet; afkArrow.RenderTransform = new RotateTransform(open ? 0 : -90);
+            afkBox.Visibility = show ? Visibility.Visible : Visibility.Collapsed; afkBack.Visibility = show ? Visibility.Collapsed : Visibility.Visible; afkBody.Visibility = open ? Visibility.Visible : Visibility.Collapsed; scroll.Height = !show ? 518 - 24 : open ? 518 - 51 - lines * 22 : 518 - 46;
         };
         var beat = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; beat.Tick += (x, e) => { foreach (var c in clocks) c.Key.Text = Helper.Ticking((long)c.Value[2], (bool)c.Value[3]); };
         // The log can get long: it's read in the background, and rows are made as you scroll to them (60 at a time)
@@ -605,9 +617,9 @@ class Win : Window
                     if (tt.Content != null) return; // made once, when you first hover it
                     double mins = Math.Max(1, Math.Round(((ended ? next : (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds) - Convert.ToDouble(a["t"])) / 60000));
                     string howLong = mins < 60 ? mins + "m" : Math.Floor(mins / 60) + "h" + (mins % 60 > 0 ? " " + mins % 60 + "m" : "");
-                    var pic = new Image { Width = 200, Height = 112, Stretch = Stretch.UniformToFill, Margin = new Thickness(0, 0, 0, 6), Visibility = Visibility.Collapsed };
+                    var pic = new Image { Width = 236, Height = 133, Stretch = Stretch.UniformToFill, Margin = new Thickness(0, 0, 0, 6), Visibility = Visibility.Collapsed };
                     var summary = new TextBlock { FontSize = 11.5, Foreground = Quiet, TextWrapping = TextWrapping.Wrap, MaxWidth = 200, Margin = new Thickness(0, 2, 0, 4), Visibility = Visibility.Collapsed };
-                    var tip = new StackPanel { MaxWidth = 210, Children = { pic, T(game, 13, true, Ink, new Thickness(0)), T(a.ContainsKey("sub") ? Convert.ToString(a["sub"]) : "", 11.5, false, Quiet, new Thickness(0)), summary, T("Playtime: " + howLong, 12, false, Ink, new Thickness(0, 2, 0, 0)), T("Started " + when.ToString("h:mm tt"), 12, false, Quiet, new Thickness(0)) } };
+                    var tip = new StackPanel { MaxWidth = 236, Children = { pic, T(game, 13, true, Ink, new Thickness(0)), T(a.ContainsKey("sub") ? Convert.ToString(a["sub"]) : "", 11.5, false, Quiet, new Thickness(0)), summary, T("Playtime: " + howLong, 12, false, Ink, new Thickness(0, 2, 0, 0)), T("Started " + when.ToString("h:mm tt"), 12, false, Quiet, new Thickness(0)) } };
                     if (a.ContainsKey("with")) tip.Children.Add(T("With " + Convert.ToString(a["with"]), 12, false, Quiet, new Thickness(0)));
                     if (pl != "" && pl != "0") tip.Children.Add(T("Click to open the game page", 12, false, C("#8fb0ff"), new Thickness(0, 2, 0, 0)));
                     if (((TextBlock)tip.Children[2]).Text == "") tip.Children.RemoveAt(2);
@@ -652,7 +664,9 @@ class Win : Window
         var look = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         look.Tick += (x, e) => { if (shotAfk == null && !afkRows.IsMouseOver) drawAfk(); if (shotActivity == null && !rows.IsMouseOver && (Helper.ActivityChanged != filled || DateTime.UtcNow - drawn > TimeSpan.FromMinutes(1) || string.Join(",", Helper.Belled().OrderBy(y => y)) != filledFor)) { fill(); if (!days.IsKeyboardFocused) days.Text = Helper.KeepDays.ToString(); } };
         var logBox = Box(scroll, new Thickness(0)); logBox.Padding = new Thickness(14, 11, 6, 11); logBox.PreviewMouseWheel += (x, e) => { scroll.ScrollToVerticalOffset(scroll.VerticalOffset - e.Delta * 0.5); e.Handled = true; }; // anywhere over the box, not only right on the words
-        var panel = new StackPanel { Margin = new Thickness(0, 4, 18, 20), Width = 300, Children = { head, daysRow, logBox, afkBox } };
+        afkNow = drawAfk; afkHide.MouseLeftButtonUp += (x, e) => { e.Handled = true; Helper.SetPref("showAfkers", false); drawAfk(); }; afkBack.MouseLeftButtonUp += (x, e) => { Helper.SetPref("showAfkers", true); drawAfk(); };
+        afkHead.MouseLeftButtonUp += (x, e) => { Helper.SetPref("afkOpen", !Helper.Pref("afkOpen", true)); drawAfk(); };
+        var panel = new StackPanel { Margin = new Thickness(0, 4, 18, 20), Width = 300, Children = { head, daysRow, logBox, afkBox, afkBack } };
         panel.Loaded += (x, e) => { look.Start(); beat.Start(); }; panel.Unloaded += (x, e) => { look.Stop(); beat.Stop(); };
         return panel;
     }
@@ -753,6 +767,7 @@ class Win : Window
         var frames = new List<double>(); var clock = System.Diagnostics.Stopwatch.StartNew(); double last = -1; TimeSpan seen = TimeSpan.Zero;
         EventHandler tick = (o, e) => { var at = ((RenderingEventArgs)e).RenderingTime; if (at == seen) return; seen = at; double ms = clock.Elapsed.TotalMilliseconds; if (last >= 0) frames.Add(ms - last); last = ms; sv.ScrollToVerticalOffset(sv.VerticalOffset + 22); };
         CompositionTarget.Rendering += tick; wait(5000); CompositionTarget.Rendering -= tick;
+        { Func<double> tall0 = () => { UpdateLayout(); return sv.ActualHeight; }; var kept = Helper.Pref("afkOpen", true); var keptShow = Helper.Pref("showAfkers", true); Helper.SetPref("showAfkers", true); Helper.SetPref("afkOpen", true); afkNow(); double o1 = tall0(); Helper.SetPref("afkOpen", false); afkNow(); double c1 = tall0(); Helper.SetPref("showAfkers", false); afkNow(); double h1 = tall0(); Console.WriteLine("afkers: log is " + (o1 < c1 && c1 < h1 ? "taller when closed, tallest when hidden" : "WRONG " + o1 + " " + c1 + " " + h1)); Helper.SetPref("afkOpen", kept); Helper.SetPref("showAfkers", keptShow); afkNow(); }
         PatchNotes(); wait(300); bool open1 = front.Children.Contains(notesPop); double tall1 = ((FrameworkElement)notesPop.Child).ActualHeight; var escape = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(this), 0, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent }; RaiseEvent(escape); bool shut1 = notesPop == null && front.Children.Count == 1;
         PatchNotes(); notesPop.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = MouseLeftButtonDownEvent }); bool shut2 = notesPop == null;
         PatchNotes(); Button x1 = null; Action<DependencyObject> cross = null; cross = d => { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d) && x1 == null; i++) { var c = VisualTreeHelper.GetChild(d, i); if (c is Button) x1 = (Button)c; else cross(c); } }; wait(100); cross(notesPop); x1.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
@@ -782,7 +797,7 @@ class Win : Window
             new Dictionary<string, object> { { "t", nowMs - 3000000 }, { "id", "12" }, { "name", "Luna" }, { "what", "went offline" }, { "bell", false } },
             new Dictionary<string, object> { { "t", nowMs - 90000000 }, { "id", "10" }, { "name", "Ari" }, { "what", "left their game" }, { "bell", false } } };
         shotAfk = new List<object[]> { new object[] { "Kai", "Survive a Night", nowMs - 8045000, true }, new object[] { "Milo", "Survive a Night", nowMs - 1200000, false } }; HelperScreen(); snap("9-helper-on", 700);
-        var few = shotActivity; shotActivity = Enumerable.Range(0, 60).Select(i => new Dictionary<string, object> { { "t", nowMs - i * 1500000L }, { "id", (10 + i % 5).ToString() }, { "name", new[] { "Ari", "Kai", "Luna", "Milo", "Jules" }[i % 5] }, { "what", i % 3 == 0 ? "left their game" : "joined " + (i % 2 == 0 ? "Tycoon Life" : "Sky Wars") }, { "bell", true } }).ToList(); foreach (var r in shotActivity) if (((string)r["what"]).StartsWith("joined")) { r["game"] = ((string)r["what"]).Substring(7); r["pl"] = "1"; r["k"] = ""; } HelperScreen(); snap("9e-scroll", 700); shotActivity = few; PatchNotes(); snap("9f-notes", 500); shotSaved = true; HelperScreen(); snap("9d-saved", 700); shotSaved = false; shotActivity = null; shotAccount = null; ConfirmLogOut(); snap("9b-logout", 500); ConfirmClose(); snap("9c-close", 500); Remove(); snap("7-remove", 500); Close();
+        var few = shotActivity; shotActivity = Enumerable.Range(0, 60).Select(i => new Dictionary<string, object> { { "t", nowMs - i * 1500000L }, { "id", (10 + i % 5).ToString() }, { "name", new[] { "Ari", "Kai", "Luna", "Milo", "Jules" }[i % 5] }, { "what", i % 3 == 0 ? "left their game" : "joined " + (i % 2 == 0 ? "Tycoon Life" : "Sky Wars") }, { "bell", true } }).ToList(); foreach (var r in shotActivity) if (((string)r["what"]).StartsWith("joined")) { r["game"] = ((string)r["what"]).Substring(7); r["pl"] = "1"; r["k"] = ""; } HelperScreen(); snap("9e-scroll", 700); shotActivity = few; PatchNotes(); snap("9f-notes", 500); CloseNotes(); Helper.SetPref("afkOpen", false); afkNow(); snap("9g-afk-closed", 400); Helper.SetPref("showAfkers", false); afkNow(); snap("9h-afk-hidden", 400); Helper.SetPref("showAfkers", true); Helper.SetPref("afkOpen", true); afkNow(); shotSaved = true; HelperScreen(); snap("9d-saved", 700); shotSaved = false; shotActivity = null; shotAccount = null; ConfirmLogOut(); snap("9b-logout", 500); ConfirmClose(); snap("9c-close", 500); Remove(); snap("7-remove", 500); Close();
     }
 }
 

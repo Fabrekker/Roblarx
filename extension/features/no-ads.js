@@ -91,7 +91,7 @@
         const apply = () => {
             const on = cfg().noAds !== false;
             document.documentElement.toggleAttribute("data-roblarx-home", isHome());
-            style.textContent = css();
+            const rules = css(); if (style.textContent !== rules) style.textContent = rules; // the same rules again would restyle the whole page
             if (on && !live) { live = true; document.documentElement.append(style); for (const s of document.querySelectorAll("style[data-roblarx-noads]")) if (s !== style) s.remove(); /* from before an update */ scan(document.body); watcher.observe(document.body, { childList: true, subtree: true }); }
             else if (!on && live) { live = false; watcher.disconnect(); style.remove(); document.querySelectorAll(`[${MARK}]`).forEach(n => n.removeAttribute(MARK)); }
         };

@@ -1,7 +1,7 @@
 <p align="center"><img src="extension/icons/icon128.png" width="96" alt="Roblarx"></p>
 <h1 align="center">Roblarx</h1>
 <p align="center"><b>The Roblox website, but better.</b><br>Your colors, your layout, and an easier way to play with friends.</p>
-<p align="center">Browser extension · Version 0.11.27 · <a href="#-get-it">Get it</a></p>
+<p align="center">Browser extension · Windows only · Version 0.11.29 · <a href="#-get-it">Get it</a></p>
 
 ## 🎨 Make it yours
 - **8 themes**, or build your own. They color the whole site.
@@ -37,7 +37,7 @@ If you do use it, your login is 100% encrypted on your PC, only ever sent to Rob
 on a PC that already has a virus, though.
 
 ## 🚀 Get it
-Works on Brave, Chrome, Edge, Opera, Opera GX and Vivaldi, on Windows.
+**Windows only.** Works on Brave, Chrome, Edge, Opera, Opera GX and Vivaldi.
 
 1. Download **[Roblarx.exe](../../releases/latest/download/Roblarx.exe)** and open it.
 2. Click **Install** and follow the 3 short steps.

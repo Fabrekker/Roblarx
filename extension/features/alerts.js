@@ -38,7 +38,7 @@
                 el("div", { class: "roblarx-alert-title" }, el("b", { text: a.name }), " " + (a.text || L.alertText(a, a.name, a.withName)).slice(String(a.name).length + 1)),
                 L.subText(a) ? el("div", { class: "roblarx-alert-sub", text: L.subText(a) }) : null,
                 el("div", { class: "roblarx-alert-sub", text: a.username ? `@${a.username}` : "" })), // the game is already in the line above
-            game && a.join ? el("a", { class: "roblarx-alert-join", href: L.joinLink(a.id), text: "Join" }) : null,
+            game && a.join ? el("a", { class: "roblarx-alert-join", "data-who": a.name || null, "data-game": a.game || null, href: L.joinLink(a.id), text: "Join" }) : null,
             el("button", { class: "roblarx-alert-x", type: "button", "aria-label": "Close", onclick: () => close() }));
         let t;
         const close = () => { clearTimeout(t); card.classList.add("is-gone"); setTimeout(() => card.remove(), 220); };

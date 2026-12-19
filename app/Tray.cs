@@ -20,6 +20,13 @@ static class Popup
         try { if (!known) { Register(); known = true; } return Show(person, title, sub, small); }
         catch (Exception e) { return e.GetType().Name; }
     }
+    [System.Runtime.InteropServices.DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+    // Is Windows showing pop-ups right now? It takes every notification, but keeps some quiet (then they're only in its list)
+    public static string Now()
+    {
+        int s; try { if (SHQueryUserNotificationState(out s) != 0) return ""; } catch { return ""; }
+        return s == 5 || s == 7 ? ", pop-up visible" : s == 2 || s == 3 ? ", but Windows hid the pop-up: a full-screen game or app was open" : s == 4 ? ", but Windows hid the pop-up: presentation mode" : s == 6 ? ", but Windows hid the pop-up: do not disturb" : s == 1 ? ", but the PC was locked or away" : "";
+    }
     static void Register() // the name and picture Windows shows on them
     {
         string pic = Path.Combine(Helper.Dir, "icon.png"); Directory.CreateDirectory(Helper.Dir);
@@ -183,7 +190,7 @@ static class Tray
         var worker = new Thread(() => Helper.Run(n => ui.BeginInvoke((Action)(() =>
         {
             string sub = n.Length > 3 ? n[3] : "", why = Popup.Send(n[0], n[1], sub, "Click to open their profile");
-            Helper.Note("notification: " + (why == "" ? "shown by Windows" : why == Popup.Blocked ? "Windows has Roblarx notifications turned off" : "old style (" + why + ")"));
+            Helper.Note("notification: " + (why == "" ? "shown by Windows" + Popup.Now() : why == Popup.Blocked ? "Windows has Roblarx notifications turned off" : "old style (" + why + ")"));
             if (why == "" || why == Popup.Blocked) return;
             clickTo = n[0]; icon.BalloonTipTitle = n[1]; icon.BalloonTipText = (n.Length > 3 && n[3] != "" ? n[3] + "\n" : "") + "Roblarx · click to open their profile"; icon.BalloonTipIcon = WinForms.ToolTipIcon.None; icon.Visible = true; shownFor = DateTime.Now.AddSeconds(8); icon.ShowBalloonTip(6000);
         })), () => stop.WaitOne(0))) { IsBackground = true };

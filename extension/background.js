@@ -20,7 +20,7 @@ chrome.runtime.onStartup.addListener(schedule);
 async function busy() {
     try { if ((await chrome.runtime.getContexts({ contextTypes: ["POPUP"] })).length) return true; } catch { /* older browser */ }
     const tabs = await chrome.tabs.query({ url: "https://www.roblox.com/*", discarded: false }).catch(() => []);
-    const said = await Promise.all(tabs.map(t => Promise.race([chrome.tabs.sendMessage(t.id, { type: "busy?" }).catch(() => null), new Promise(r => setTimeout(r, 400))])));
+    const said = await Promise.all(tabs.map(t => Promise.race([chrome.tabs.sendMessage(t.id, { type: "busy?" }).catch(() => null), new Promise(r => setTimeout(r, 2000))]))); // a busy PC answers slowly: an update never cuts you off
     return said.some(a => a && a.busy);
 }
 // After an update: open Roblox tabs get the new version right away. The old one takes its things off the page first

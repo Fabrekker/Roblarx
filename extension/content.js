@@ -17,7 +17,7 @@
         }
         for (const stop of running.values()) try { stop(); } catch { }
         running.clear();
-        for (const n of document.querySelectorAll(".roblarx-row, .roblarx-gamecard, .roblarx-toast, .roblarx-sectools, .roblarx-layoutbar, .roblarx-layoutbtn, .roblarx-dropline, .roblarx-cardpin, .roblarx-cardring")) if (!n.closest(".roblarx-holding")) n.remove();
+        for (const n of document.querySelectorAll(".roblarx-row, .roblarx-gamecard, .roblarx-toast, .roblarx-joinpop, .roblarx-sectools, .roblarx-layoutbar, .roblarx-layoutbtn, .roblarx-dropline, .roblarx-cardpin, .roblarx-cardring")) if (!n.closest(".roblarx-holding")) n.remove();
         for (const n of document.querySelectorAll(".roblarx-card")) { n.classList.remove("roblarx-card"); n.removeAttribute("data-roblarx-id"); }
         html.setAttribute("data-roblarx-left", "");
     }, { once: true });

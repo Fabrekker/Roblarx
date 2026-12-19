@@ -205,7 +205,7 @@
         return e;
     };
     // Is this one of our own pieces on the page? (Roblox's own boxes can carry a roblarx- class too, so these are named one by one)
-    const OURS = ".roblarx-row, .roblarx-panel, .roblarx-gamecard, .roblarx-toast, .roblarx-alerts, .roblarx-sectools, .roblarx-layoutbar, .roblarx-layoutbtn, .roblarx-dropline, .roblarx-cardpin, .roblarx-cardring";
+    const OURS = ".roblarx-row, .roblarx-panel, .roblarx-gamecard, .roblarx-toast, .roblarx-alerts, .roblarx-joinpop, .roblarx-sectools, .roblarx-layoutbar, .roblarx-layoutbtn, .roblarx-dropline, .roblarx-cardpin, .roblarx-cardring";
     R.isOurs = n => !!(n && n.closest && n.closest(OURS));
     R.waitFor = (find, timeoutMs = 20_000) => new Promise(resolve => {
         const hit = find();
