@@ -19,7 +19,7 @@
 Not feeling a feature? Everything has an off switch.
 
 ## 🔒 Your stuff stays yours
-- It only shows what Roblox already lets you see, and respects everyone's privacy settings.
+- It only shows things that are already on Roblox.
 - It never joins, sends or buys anything on its own.
 - The extension never asks for your password or login.
 - Your data stays on your PC, for your eyes only. It's deleted after 3 days unless you pick another number, or turn the log off.
