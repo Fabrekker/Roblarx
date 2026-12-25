@@ -11,7 +11,7 @@
             const row = next.games[g.placeId] || empty(g.name.slice(0,160));
             next.games[g.placeId] = { ...row, hours: Math.max(row.hours, g.displayedHours) };
         }
-        next.imported = true;
+        next.imported = true; next.importedAt = Date.now(); // the imported hours already hold everything before this
         return next;
     }
     const LIVE_LIMIT = 15000, BREAK = 180000;
@@ -42,7 +42,7 @@
             const closed=sample(state,{userPresenceType:2,rootPlaceId:state.place},now);
             return {...closed,place:""};
         }
-        const games = { ...state.games };
+        const games = { ...state.games }; let did = state.did || [];
         if (place) {
             const old = games[place] || empty("");
             // from = when this session began. Out for more than 3 minutes = a new session, from 0. Shorter is a server or sub-place switch, or a lost connection
@@ -51,6 +51,8 @@
             // Count only consecutive observations of this game. Never fill a browser shutdown or an unknown interval.
             if (state.place === place && state.at && now - state.at <= 180000) {
                 row.ms += now - state.at;
+                const end = did[did.length-1]; // which times were counted here, so what the helper adds is never counted twice
+                did = end && end[0] === place && end[2] >= state.at-1 ? [...did.slice(0,-1), [place, end[1], now]] : [...did.filter(d => d[2] > now-31*DAY), [place, state.at, now]];
                 for (let t = state.at; t < now;) {
                     const bucket = Math.floor(t/HOUR), end = Math.min(now,(bucket+1)*HOUR);
                     row.recent[bucket] = (row.recent[bucket] || 0) + end-t;
@@ -59,7 +61,35 @@
             }
             for (const k in row.recent) if (+k*HOUR < now-31*DAY) delete row.recent[k];
         }
-        return { ...state, games, at: now, place };
+        return { ...state, games, at: now, place, ...(did.length ? { did } : {}) };
+    }
+    // What was played while the browser was closed: sessions from the helper ({ place, name, from, to, live }). Only the time that's
+    // missing gets added, hour by hour, so taking in the same sessions again changes nothing. A session that went on all along keeps its real start
+    function fill(state, rows, now) {
+        const since = Math.max(now-31*DAY, state.importedAt || 0), by = {};
+        for (const r of rows || []) {
+            const a = Math.max(since, +r.from), z = Math.min(now, +r.to);
+            if (!valid(r.place) || !(z > a)) continue;
+            const g = by[r.place] ||= { name: "", spans: [], live: 0 };
+            g.spans.push([a, z]); g.name = r.name || g.name; if (r.live) g.live = Math.max(g.live, z);
+        }
+        let next = state;
+        for (const [place, { name, spans, live }] of Object.entries(by)) {
+            const all = [...spans, ...(state.did || []).filter(d => d[0] === place).map(d => [d[1], d[2]])].sort((x,y) => x[0]-y[0]), whole = [];
+            for (const [a, z] of all) { const l = whole[whole.length-1]; if (l && a <= l[1]) l[1] = Math.max(l[1], z); else whole.push([a, z]); }
+            const old = next.games?.[place] || empty(name || "Roblox game"), row = { ...old, recent: { ...old.recent } }, played = {}; let added = 0;
+            for (const [a, z] of whole) for (let t = a; t < z;) { const h = Math.floor(t/HOUR), end = Math.min(z, (h+1)*HOUR); played[h] = (played[h] || 0) + end-t; t = end; }
+            for (const [h, ms] of Object.entries(played)) { const miss = ms - (row.recent[h] || 0); if (miss >= 1000) { row.recent[h] = ms; row.ms += miss; added += miss; } }
+            // The last session: everything with less than 3 minutes in between is one
+            let chain = whole[whole.length-1].slice(); for (let i = whole.length-2; i >= 0 && chain[0]-whole[i][1] <= BREAK; i--) chain[0] = whole[i][0];
+            const start = session(old).from;
+            if (old.last && old.last >= chain[0]-BREAK && old.last <= chain[1]+BREAK) { row.from = start && start < chain[0] && chain[0]-old.last <= BREAK ? start : start && start >= chain[0] ? chain[0] : start || chain[0]; row.last = Math.max(old.last, chain[1]); }
+            else if (chain[1] > (old.last || 0)) { row.from = chain[0]; row.last = chain[1]; }
+            if (!added && row.last === old.last && (row.from || 0) === (old.from || 0)) continue;
+            next = { ...next, games: { ...next.games, [place]: row } };
+            if (added && live && (!next.place || next.place === place || now-(next.at || 0) > BREAK) && live > (next.at || 0)) next = { ...next, at: live, place }; // still in it: counting goes on from here
+        }
+        return next;
     }
     // Home knows when you came back from the game, seconds before Roblox says it was closed: that moment counts, not when the answer came.
     // Only a moment just now, and never before something already written down
@@ -74,5 +104,12 @@
         }).filter(g=>view==="recent"?g.last>0:g.total>0 || (g.last && g.last>=now-30*DAY))
           .sort((a,b)=>view==="recent"?b.last-a.last:b.total-a.total || b.last-a.last);
     }
-    root.RoblarxPlaytime = { seed, sample, moment, list, elapsed, session, lasted };
+    // Days without a record: since the last sign of life (at) until now, minus what the helper has. Only a day or longer counts.
+    // What was blank before gets checked again too, so a helper that answers later still fills it
+    function blanks(old, at, now, periods) {
+        let open = [...(old || []), ...(at && now-at >= DAY ? [[at, now]] : [])];
+        for (const [a, z] of periods || []) open = open.flatMap(([f, t]) => z <= f || a >= t ? [[f, t]] : [[f, Math.min(a, t)], [Math.max(z, f), t]]);
+        return open.filter(([f, t]) => t-f >= DAY).slice(-12);
+    }
+    root.RoblarxPlaytime = { blanks, seed, sample, fill, moment, list, elapsed, session, lasted };
 })(globalThis);

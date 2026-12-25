@@ -203,7 +203,14 @@
   const prev=button("‹",()=>{page--;draw()}),next=button("›",()=>{page++;draw()});
   prev.setAttribute("aria-label","Previous games");next.setAttribute("aria-label","Next games");
   const nav=el("div",{class:"rxplay-track"},prev,list,next);
-  section.append(el("div",{class:"rxplay-bar"},el("strong",{text:"My Playtime"}),tabs),nav);
+  // The last stretch of a day or more without a record, for 30 days. All of them when you hover it
+  let blanks=[],whenOn=true;const blank=el("div",{class:"rxplay-blank"},el("span",{text:"Not recorded"}),el("b",{text:""}));blank.hidden=true;
+  function showBlank(){
+   const now=Date.now(),say=t=>L.dayText(t,now,true)+", "+L.clockText(t),line=([a,z])=>say(a)+" - "+say(z),last=blanks[blanks.length-1],off=!whenOn||!last||now-last[1]>30*86400000;
+   if(blank.hidden!==off)blank.hidden=off;if(off)return;
+   const text=line(last);if(blank.lastChild.textContent!==text){blank.lastChild.textContent=text;blank.title=blanks.map(line).join("\n")}
+  }
+  section.append(el("div",{class:"rxplay-bar"},el("strong",{text:"My Playtime"}),tabs),blank,nav);
   let host;
   function mount(){
    if(stopped||!key||!drawn)return;
@@ -257,6 +264,7 @@
    let moved=false;
    for(const {g,day,time} of whens){const w=whenOf(g);if(day.textContent!==w.day){day.textContent=w.day;moved=true}if(time.textContent!==w.time){time.textContent=w.time;moved=true}}
    if(moved)fit();
+   showBlank();
    if(!activeLabel)return;
    const {id,total,node}=activeLabel;
    const now=Date.now(),text=format(total+P.elapsed(state,id,back&&now-back<SURE?back:now));
@@ -313,8 +321,8 @@
     const pic=pics.get(g.id)||el("span",{class:"rxplay-noart","aria-hidden":"true",text:(g.name.match(/[\p{L}\p{N}]/u)||["?"])[0].toUpperCase()});
     const label=document.createTextNode(format(timeOf(g)+P.elapsed(state,g.id,now)));
     if(state.place===g.id)activeLabel={id:g.id,total:timeOf(g),node:label};
-    const when=view==="recent"?whenOf(g):null,day=el("span",{text:when?.day||""}),time=el("span",{text:when?.time||""});if(when)whens.push({g,day,time});
-    const last=when?el("small",{class:"rxplay-when",title:"Last played"},day,time):null;
+    const when=g.last?whenOf(g):null,day=el("span",{text:when?.day||""}),time=el("span",{text:when?.time||""});if(when)whens.push({g,day,time});
+    const last=when?el("small",{class:"rxplay-when",title:"Last played"},view==="recent"?null:el("em",{text:"Last Played"}),day,time):null;
     return el("article",{},el("a",{href:url,title:g.name},pic,el("b",{text:g.name})),el("small",{class:"rxplay-time",title:one?"This session":view==="month"?"Last 30 days":"All time"},clock(),label),last,R.quickControls(g.id,g.name));
    }));
    if(!games.length)list.append(el("div",{class:"rxplay-empty"},clock(),el("strong",{text:"No sessions yet"}),el("small",{text:"Your games will appear here as you play."})));
@@ -326,14 +334,14 @@
    await chrome.runtime.sendMessage({type:"playtimeInit",me:String(me.id)}).catch(()=>{});
    if(stopped)return;
    const prefs="playView:"+me.id;
-   const saved=await chrome.storage.local.get([k,prefs,"playIcons"]);if(stopped)return;
+   const saved=await chrome.storage.local.get([k,prefs,"playIcons","playBlanks:"+me.id]);if(stopped)return;
    for(const [id,url] of Object.entries(saved.playIcons||{}))images.set(id,url);
-   state=saved[k]||{};viewKey=prefs;key=k;
+   state=saved[k]||{};viewKey=prefs;key=k;blanks=saved["playBlanks:"+me.id]||[];showBlank();
    view=Object.hasOwn(labels,saved[prefs])?saved[prefs]:"recent";
    await draw();if(stopped)return;mount();tick();heartbeat=setInterval(tick,1000);document.addEventListener("visibilitychange",seen);window.addEventListener("blur",left);window.addEventListener("focus",returned);
   }
   // "My Playtime: Date and Time" in the Home tab: off = only the game and how long
-  function showWhen(general){const off=general?.playtimeWhen===false;if(list.classList.contains("rxplay-no-when")!==off){list.classList.toggle("rxplay-no-when",off);fit()}
+  function showWhen(general){const off=general?.playtimeWhen===false;whenOn=!off;showBlank();if(list.classList.contains("rxplay-no-when")!==off){list.classList.toggle("rxplay-no-when",off);fit()}
    if(totals!==(general?.playtimeTotal===true)){totals=!totals;if(key&&view==="recent")draw()} // "My Playtime: All-Time Totals"
   }
   showWhen(R.settings.of("general"));
@@ -342,6 +350,7 @@
    if(area!=="local"||!key)return;
    if(c.me&&String(c.me.newValue?.id)!==key.slice(9)){section.remove();key=null;return}
    if(c[key])state=c[key].newValue||{};
+   const b=c["playBlanks:"+key.slice(9)];if(b){blanks=b.newValue||[];showBlank()}
    if(c[viewKey]&&Object.hasOwn(labels,c[viewKey].newValue))view=c[viewKey].newValue;
    if(c[key]||c[viewKey])draw();
   }

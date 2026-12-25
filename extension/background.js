@@ -311,9 +311,11 @@ async function helperSync(inLine, again) { // inLine = called from the play-time
     const nameOf = id => config.names[id] || "Someone";
     const activity = fresh.map(e => ({ t: e.t, id: e.id, name: nameOf(e.id), what: L.activityText(e, "", e.with ? nameOf(e.with) : "").trim(), bell: !!e.bell, ...(e.rest ? { rest: true } : {}), ...(L.subText(e) ? { sub: L.subText(e) } : {}), ...(e.kind === "game" ? { game: e.game || "a game", pl: String(e.pl || ""), k: String(e.k || ""), ...(e.with ? { with: nameOf(e.with) } : {}) } : {}) }));
     let r;
-    try { r = await chrome.runtime.sendNativeMessage("com.roblarx.helper", { type: "sync", acks: true, got: (await get("helperGot")) || null, config, activity, undo }); }
+    try { r = await chrome.runtime.sendNativeMessage("com.roblarx.helper", { type: "sync", acks: true, games: Math.max(0, ((await get(`gamesTaken:${me.id}`)) || 0) - 172_800_000), got: (await get("helperGot")) || null, config, activity, undo }); }
     catch { if (known.present) await chrome.storage.local.set({ helper: { present: false, at: Date.now() } }); return; }
     if (!r || r.error) return;
+    if (Array.isArray(r.recorded)) helperHas = r.recorded;
+    if (Array.isArray(r.games) && s.friendPins?.background !== false) ownGames(String(me.id), r.games).catch(() => { });
     if (!fresh.length || r.took) { if (!loggedAt) loggedAt = 1; sentAt = startedAt; }
     if (fresh.length && r.took) await chrome.storage.local.set({ [sentKey]: fresh.reduce((t, e) => Math.max(t, e.u || e.t), sent) });
     if (undo.length && r.took !== undefined) await chrome.storage.local.set({ [undoKey]: ((await get(undoKey)) || []).filter(u => !undo.some(x => x.id === u.id && x.t === u.t)) });
@@ -396,7 +398,7 @@ async function watchPicked() { // true = keep going
         return true;
     } catch { if (Net.pausedUntil() > Date.now()) await chrome.storage.session.set({ wait: Math.max(Net.pausedUntil(), Date.now() + 5 * 60_000) }); return true; }
 }
-chrome.alarms.onAlarm.addListener(a => { if (a.name === UPDATE) { checkUpdate(); fastLoop(); helperSync(); } else if (a.name === WATCH) return watch(); });
+chrome.alarms.onAlarm.addListener(a => { if (a.name === UPDATE) { checkUpdate(); fastLoop(); helperSync().catch(() => { }).then(recording).catch(() => { }); } else if (a.name === WATCH) return watch(); });
 chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && Object.keys(c).some(k => /^alerts:|^settings$/.test(k))) fastLoop(); }); // picked someone: start right away
 fastLoop();
 // "Send test notification" (Settings > Notifications): a real notification with a made-up friend
@@ -452,6 +454,29 @@ function personalUpdate(id,p,baseline,when){
         await chrome.storage.local.set({[key]:state});
     };
     personalQueue=personalQueue.catch(()=>{}).then(write);
+    return personalQueue;
+}
+// Once a minute: still recording. A day or more without that is shown on My Playtime as "Not recorded"
+let helperHas=[];
+async function recording(){
+    const me=await get("me");if(!me?.id||(await get("settings"))?.friendPins?.background===false)return;
+    const now=Date.now(),kAt="recordedAt:"+me.id,k="playBlanks:"+me.id,old=await get(k)||[],next=RoblarxPlaytime.blanks(old,await get(kAt)||0,now,helperHas);
+    await chrome.storage.local.set({[kAt]:now,...(JSON.stringify(next)!==JSON.stringify(old)?{[k]:next}:{})});
+}
+// Your own games while the browser was closed, from the helper. Which main place a game has is looked up once
+async function ownGames(id,rows){
+    const roots=await get("gameRoots")||{},want=[...new Set(rows.filter(r=>!r.root&&/^[1-9]\d*$/.test(r.k)&&!roots[r.k]).map(r=>String(r.k)))].slice(0,50);
+    if(want.length){
+        const found=await Net.request("https://games.roblox.com/v1/games?universeIds="+want.join(","));
+        for(const g of found?.data||[])if(g.rootPlaceId)roots[g.id]=[String(g.rootPlaceId),String(g.name||"").slice(0,160)];
+        await chrome.storage.local.set({gameRoots:roots});
+    }
+    const known=rows.map(r=>({place:r.root||roots[r.k]?.[0]||"",name:r.name||roots[r.k]?.[1]||"",from:r.from,to:r.to,live:r.live===true}));
+    personalQueue=personalQueue.catch(()=>{}).then(async()=>{
+        const key="personal:"+id,state=await get(key)||{},next=RoblarxPlaytime.fill(state,known.filter(r=>r.place),Date.now());
+        if(next!==state)await chrome.storage.local.set({[key]:next});
+        if(known.every(r=>r.place))await chrome.storage.local.set({["gamesTaken:"+id]:Date.now()});
+    });
     return personalQueue;
 }
 chrome.runtime.onMessage.addListener((m,from,answer)=>{

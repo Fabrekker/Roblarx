@@ -365,3 +365,11 @@ html.rxsv-loading :is(#rbx-public-running-games,#rbx-public-game-server-item-con
 .rxsv .rx-heads img{width:48px;height:48px;border-radius:50%;background:var(--color-surface-300,var(--o-raised))}
 .rxsv .rx-heads img+img{margin-left:-14px}
 @container(max-width:620px){.rxsv .cards .grid{grid-template-columns:minmax(0,1fr)}}
+
+/* My Playtime: "Not recorded" under the title, "Last Played" above the day */
+.rxplay .rxplay-blank{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:0 22px 9px;font-size:13px;line-height:18px;color:var(--rx-muted)}
+.rxplay .rxplay-blank[hidden]{display:none}
+.rxplay .rxplay-blank b{font-weight:600;color:var(--rx-text)}
+.rxplay .rxplay-when em{display:block;font-style:normal;font-size:12px;line-height:16px;white-space:nowrap}
+.rxplay .rxplay-list article small.rxplay-when em+span{font-weight:700!important;color:var(--rx-text)!important}
+@container(max-width:475px){.rxplay .rxplay-blank{margin-inline:0}}

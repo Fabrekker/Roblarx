@@ -610,7 +610,7 @@ static class Helper
         string cookie = Login();
         if (cookie == null) { Status(false, "no login"); return null; }
         if (!loaded) { loaded = true; try { var saved = Json.Deserialize<Dictionary<string, Dictionary<string, object>>>(File.ReadAllText(P("seen.json"))); foreach (var kv in saved) { last[kv.Key] = Convert.ToString(kv.Value["s"]); seenAt[kv.Key] = Convert.ToInt64(kv.Value["t"]); object x; if (kv.Value.TryGetValue("k", out x)) afkOn[kv.Key] = Convert.ToString(x); if (kv.Value.TryGetValue("l", out x)) leftGame[kv.Key] = Convert.ToString(x); if (kv.Value.TryGetValue("a", out x)) leftAfk[kv.Key] = Convert.ToString(x); if (kv.Value.TryGetValue("u", out x)) subNow[kv.Key] = Convert.ToString(x); if (kv.Value.TryGetValue("o", out x)) offAt[kv.Key] = Convert.ToInt64(x); if (kv.Value.TryGetValue("b", out x)) sinceOn[kv.Key] = Convert.ToString(x); if (kv.Value.TryGetValue("p", out x)) placeOn[kv.Key] = Convert.ToString(x); } } catch { } } // survives restarts
-        var changed = new List<Dictionary<string, object>>();
+        var changed = new List<Dictionary<string, object>>(); string mine = MyId;
         foreach (var part in ids.Distinct().Select((x, i) => new { x, i }).GroupBy(z => z.i / 50).Select(g => g.Select(z => z.x).ToList()))
         {
             string text;
@@ -621,6 +621,7 @@ static class Helper
             foreach (Dictionary<string, object> p in (System.Collections.ArrayList)list)
             {
                 Func<string, string> f = k => { object v; return p.TryGetValue(k, out v) && v != null ? Convert.ToString(v) : ""; };
+                if (f("userId") == mine) { try { SawMe(mine, f("userPresenceType"), f("universeId"), f("rootPlaceId"), f("lastLocation")); } catch { } continue; } // you: only for your playtime, never in the log
                 string id = f("userId"), now = f("userPresenceType") + "|" + f("universeId") + "|" + f("gameId"), was; long prev;
                 seenAt.TryGetValue(id, out prev); seenAt[id] = Now();
                 if (last.TryGetValue(id, out was) && was == now)
@@ -697,6 +698,97 @@ static class Helper
         }
     }
 
+    // ---------- Your own games, for My Playtime: also while the browser is closed ----------
+    // Roblox writes every join and leave in its own log files on this PC, also while nothing of Roblarx runs: read here, only for the account
+    // Roblarx is used with. What Roblox shows for you during a normal check goes along (a phone or a console). Kept in mygames.json, 40 days
+    static readonly Regex Joined = new Regex(@"^(\S+?Z),.*game_join_loadtime:.*?placeid:(\d+).*?universeid:(\d+).*?userid:(\d+)", RegexOptions.IgnoreCase);
+    static string Logs { get { return Environment.GetEnvironmentVariable("ROBLARX_TEST_LOGS") ?? (Api != null ? "" : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Roblox", "logs")); } } // tests never read the real ones
+    const long Pause = 180000, Quiet = 2700000; static long gamesAt, meAt;
+    static string MyId { get { object v; var c = Config(); return c != null && c.TryGetValue("me", out v) ? Convert.ToString(v) : ""; } }
+    static long Num(Dictionary<string, object> d, string k) { object v; return d.TryGetValue(k, out v) && v != null ? Convert.ToInt64(v) : 0; }
+    static string Str(Dictionary<string, object> d, string k) { object v; return d.TryGetValue(k, out v) && v != null ? Convert.ToString(v) : ""; }
+    static List<Dictionary<string, object>> Rows(Dictionary<string, object> all) { object v; return all.TryGetValue("rows", out v) && v is System.Collections.ArrayList ? ((System.Collections.ArrayList)v).OfType<Dictionary<string, object>>().ToList() : new List<Dictionary<string, object>>(); }
+    static bool TimeOf(string line, out long t)
+    {
+        t = 0; int z = line.IndexOf('Z'); DateTime d; if (z < 19 || z > 30 || !DateTime.TryParse(line.Substring(0, z + 1), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out d)) return false;
+        t = (long)(d - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds; return true;
+    }
+    // One log file: from when to when in which game. Switching servers or places in between is still the same session
+    static List<Dictionary<string, object>> Read(string file, bool open)
+    {
+        var found = new List<Dictionary<string, object>>(); Dictionary<string, object> on = null; long seen = 0, t;
+        using (var r = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)))
+            for (string line; (line = r.ReadLine()) != null;)
+            {
+                if (!TimeOf(line, out t)) continue;
+                if (on != null && t - seen > Quiet) { on["to"] = seen; found.Add(on); on = new Dictionary<string, object>(on); on["from"] = t; } // nothing for 45 minutes: the PC slept
+                seen = t; bool left = line.Contains("leaveUGCGameInternal") || line.Contains("returnToLuaApp") || (line.Contains("Client:Disconnect") && !(on != null && t - Num(on, "from") < 5000)); // right after a join, that's still the server you came from
+                var m = left ? Match.Empty : line.IndexOf("game_join_loadtime", StringComparison.OrdinalIgnoreCase) < 0 ? Match.Empty : Joined.Match(line);
+                if (on != null && (left || m.Success)) { on["to"] = t; found.Add(on); on = null; }
+                if (m.Success && m.Groups[3].Value != "0") on = new Dictionary<string, object> { { "f", Path.GetFileName(file) }, { "u", m.Groups[4].Value }, { "k", m.Groups[3].Value }, { "from", t }, { "to", t } };
+            }
+        if (on != null) { bool now = open && Now() - seen < Quiet; on["to"] = now ? Now() : seen; if (now) on["live"] = true; found.Add(on); }
+        var one = new List<Dictionary<string, object>>();
+        foreach (var s in found) { var l = one.LastOrDefault(); if (l != null && Str(l, "k") == Str(s, "k") && Str(l, "u") == Str(s, "u") && Num(s, "from") - Num(l, "to") <= Pause) { l["to"] = s["to"]; if (s.ContainsKey("live")) l["live"] = true; } else one.Add(s); }
+        return one;
+    }
+    // Is Roblox still writing in it? Nobody else can have it to themselves then
+    static bool InUse(string file)
+    {
+        if (Api == null && System.Diagnostics.Process.GetProcessesByName("RobloxPlayerBeta").Length == 0) return false;
+        try { using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None)) return false; } catch (IOException) { return true; } catch { return false; }
+    }
+    // From when to when there is a record: now, back to the last look, or as far back as Roblox's own log files go. A hole in it is a stretch nobody wrote down
+    static void Recorded(Dictionary<string, object> all)
+    {
+        object v; var list = new List<long[]>(); if (all.TryGetValue("periods", out v) && v is System.Collections.ArrayList) foreach (var o in (System.Collections.ArrayList)v) { var a = o as System.Collections.ArrayList; if (a != null && a.Count == 2) list.Add(new[] { Convert.ToInt64(a[0]), Convert.ToInt64(a[1]) }); }
+        var l = list.LastOrDefault();
+        if (l == null || Now() - l[1] > 3600000)
+        {
+            long first = Now(), t; if (Logs != "" && Directory.Exists(Logs)) foreach (var f in Directory.GetFiles(Logs, "*Player*.log")) try { using (var r = new StreamReader(new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))) for (int i = 0; i < 20; i++) { string line = r.ReadLine(); if (line == null) break; if (TimeOf(line, out t)) { first = Math.Min(first, t); break; } } } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            if (l == null || first > l[1]) list.Add(l = new[] { first, first });
+        }
+        l[1] = Now(); all["periods"] = list.Where(p => p[1] > Now() - 400L * 86400000).Select(p => (object)new List<long>(p)).ToList();
+    }
+    static List<object> Periods() { try { object v; var all = Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(P("mygames.json"))); return all.TryGetValue("periods", out v) && v is System.Collections.ArrayList ? ((System.Collections.ArrayList)v).Cast<object>().ToList() : new List<object>(); } catch { return new List<object>(); } }
+    static List<Dictionary<string, object>> MyGames(Action<List<Dictionary<string, object>>> also = null)
+    {
+        var rows = new List<Dictionary<string, object>>();
+        Locked(() =>
+        {
+            Dictionary<string, object> all = null; string was = ""; try { was = File.ReadAllText(P("mygames.json")); all = Json.Deserialize<Dictionary<string, object>>(was); } catch { } if (all == null) all = new Dictionary<string, object>();
+            rows = Rows(all); object v; var done = all.TryGetValue("done", out v) && v is Dictionary<string, object> ? (Dictionary<string, object>)v : new Dictionary<string, object>(); var still = also != null ? done : new Dictionary<string, object>();
+            if (also == null) Recorded(all);
+            if (also == null && Logs != "" && Directory.Exists(Logs)) foreach (var file in new DirectoryInfo(Logs).GetFiles("*Player*.log")) try
+            {
+                bool open = InUse(file.FullName); long size; using (var s = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) size = s.Length;
+                if (!open && done.TryGetValue(file.Name, out v) && Convert.ToInt64(v) == size) { still[file.Name] = size; continue; } // read before, nothing new
+                var fresh = Read(file.FullName, open); rows.RemoveAll(r => Str(r, "f") == file.Name); rows.AddRange(fresh); if (!open) still[file.Name] = size;
+            }
+            catch (IOException) { } catch (UnauthorizedAccessException) { }
+            if (also != null) also(rows);
+            rows.RemoveAll(r => Num(r, "to") < Now() - 40L * 86400000);
+            string text = Json.Serialize(new Dictionary<string, object> { { "done", still }, { "rows", rows }, { "periods", all.TryGetValue("periods", out v) ? v : new List<object>() } }); if (text != was) Save(P("mygames.json"), text);
+        }, "mygames");
+        return rows;
+    }
+    // Roblox shows you in a game (any device): the time between two looks counts when they're close together
+    static void SawMe(string me, string type, string universe, string root, string name)
+    {
+        if (type != "2" || universe == "" || root == "") return;
+        MyGames(rows =>
+        {
+            var l = rows.LastOrDefault(r => Str(r, "f") == "" && Str(r, "u") == me);
+            if (l != null && Str(l, "k") == universe && Now() - Num(l, "to") <= Pause) { if (Now() - Num(l, "to") >= 15000) l["to"] = Now(); return; }
+            rows.Add(new Dictionary<string, object> { { "u", me }, { "k", universe }, { "root", root }, { "n", name }, { "from", Now() }, { "to", Now() } });
+        });
+    }
+    static List<object> GamesSince(long since)
+    {
+        string me = MyId; if (me == "") return new List<object>();
+        return MyGames().Where(r => Str(r, "u") == me && Num(r, "to") >= since && Num(r, "to") > Num(r, "from")).Select(r => (object)new Dictionary<string, object> { { "k", Str(r, "k") }, { "root", Str(r, "root") }, { "name", Str(r, "n") }, { "from", Num(r, "from") }, { "to", Num(r, "to") }, { "live", r.ContainsKey("live") } }).ToList();
+    }
+
     // The loop the tray runs
     public static bool paused; // from the tray menu; Roblarx shows it
     public static void Run(Action<string[]> notify, Func<bool> stopping)
@@ -711,6 +803,7 @@ static class Helper
                 var picked = Ids(cfg, "picked"); bool all = Now() > nextAll;
                 var ids = all ? Ids(cfg, "friends") : picked;
                 if (all) nextAll = Now() + Jitter(300000); // everyone: about every 5 minutes (3.25 to 6.75), light on Roblox
+                string me = MyId; if (Regex.IsMatch(me, @"^\d+$") && (ids.Count > 0 || Now() - meAt > 60000)) { meAt = Now(); ids = ids.Where(x => x != me).Concat(new[] { me }).ToList(); } // you go along in the same lookup
                 if (ids.Count > 0)
                 {
                     var before = new Dictionary<string, string>(last);
@@ -721,6 +814,7 @@ static class Helper
                     if (Pref("notify", true)) foreach (var n in news) notify(n); // "Windows notifications" in the helper menu
                 }
             }
+            if (Now() - gamesAt > 60000) { gamesAt = Now(); try { MyGames(); } catch (Exception e) { Note("own games: " + e.GetType().Name); } } // before Roblox deletes its old log files
             if (Now() - lastPrune > 3600000) { lastPrune = Now(); Prune(); }
             if (Now() - lastTrim > 60000) { lastTrim = Now(); Trim(); } // about every minute
             for (int i = 0, n = Wait / 100; i < n && !stopping(); i++) Thread.Sleep(100); // check speed from the helper menu (2 s / 5 s / 30 s)
@@ -811,6 +905,7 @@ static class Helper
         }, "events");
         Dictionary<string, object> st = null; try { st = Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(P("status.json"))); } catch { }
         UpdatesForHelper(); // also for whoever was logged in before this existed
-        return new Dictionary<string, object> { { "events", events }, { "batch", batch }, { "clocks", Clocks() }, { "subplaces", PrefNum("subplacesNew", -1) }, { "online", PrefNum("onlineNew", -1) }, { "loggedIn", HasLogin }, { "status", st }, { "version", Build.AppVersion }, { "paused", File.Exists(P("paused")) }, { "took", took }, { "notifies", SendsAll }, { "everyone", true }, { "keepDays", newDays } };
+        object from; List<object> games = null; if (msg.TryGetValue("games", out from) && from != null) try { games = GamesSince(Convert.ToInt64(from)); } catch (Exception e) { Note("own games: " + e.GetType().Name); }
+        return new Dictionary<string, object> { { "games", games }, { "recorded", games == null ? null : Periods() }, { "events", events }, { "batch", batch }, { "clocks", Clocks() }, { "subplaces", PrefNum("subplacesNew", -1) }, { "online", PrefNum("onlineNew", -1) }, { "loggedIn", HasLogin }, { "status", st }, { "version", Build.AppVersion }, { "paused", File.Exists(P("paused")) }, { "took", took }, { "notifies", SendsAll }, { "everyone", true }, { "keepDays", newDays } };
     }
 }

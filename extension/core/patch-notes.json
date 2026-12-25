@@ -1,5 +1,14 @@
 [
   {
+    "v": "0.11.80",
+    "app": "1.4.34",
+    "date": "2026-12-25",
+    "added": [],
+    "fixed": [
+      "My Playtime also counts while your browser is closed, and shows when you last played"
+    ]
+  },
+  {
     "v": "0.11.78",
     "app": "1.4.32",
     "date": "2026-12-25",

@@ -47,7 +47,7 @@
                 settings: [{ key: "serverPickBy", type: "select", label: "Look for", hint: "When no friend is in the game / Every click joins a different server", default: "ping", options: [{ value: "ping", label: "Best Ping" }, { value: "decent", label: "Decent Ping" }, { value: "worst", label: "Worst Ping" }, { value: "most", label: "Most Players" }, { value: "least", label: "Least Players" }, { value: "random", label: "Random" }] },
                     { key: "serverPickAlone", type: "toggle", label: "Ignore friends", hint: "Always use your pick above / Off = friends first", default: false },
                     { key: "serverPickMain", type: "toggle", label: "Join the main game instead if a friend switches", hint: "Backup for when they're in a sub-place you can't join / Off = Roblox doesn't open", default: true }] },
-            { id: "playWhen", tab: "home", label: "My Playtime: Date and Time", hint: "When you last played, under each game in Recently Played", group: "general", toggle: "playtimeWhen", default: true },
+            { id: "playWhen", tab: "home", label: "My Playtime: Date and Time", hint: "When you last played, under each game", group: "general", toggle: "playtimeWhen", default: true },
             { id: "playTotal", tab: "home", label: "My Playtime: All-Time Totals", hint: "Recently Played shows your total time in each game / Off = that session only", group: "general", toggle: "playtimeTotal", default: false },
             {
                 id: "cards", tab: "home", label: "Live status on Connections", hint: "Who's on and what they play, updated live",
