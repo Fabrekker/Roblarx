@@ -153,10 +153,18 @@
         const signsNow = () => { let gone = false; for (const id of Object.keys(signs)) if ((st.presence[id] && L.presenceKind(st.presence[id]) !== "offline") || (st.play[id] && !L.signHolds(st.play[id], signs[id]))) { delete signs[id]; gone = true; } if (gone) R.store.set(signKey(), signs); }; // really online: the tag goes
         const isFake = id => !!signs[id] && L.signHolds(st.play[id], signs[id]) && st.order.includes(String(id)) && L.presenceKind(st.presence[id]) === "offline";
         const statusOf = id => (isFake(id) ? "Fake Offline" : L.presenceText(st.presence[id]));
-        // They're looked at by themselves: one person every 20 seconds, only while you're on this page
+        // The background looks at them by itself and saves what it finds; this shows it right away
+        const signFound = (c, area) => {
+            const change = area === "local" && st.me && c[signKey()]; if (!change) return;
+            const next = Object.fromEntries(Object.entries(change.newValue || {}).map(([id, s]) => [id, signs[id] && signs[id].t > s.t ? signs[id] : s])); // never back to an older sign
+            if (JSON.stringify(next) === JSON.stringify(signs)) return;
+            const before = st.order.filter(isFake).join(); signs = next; refreshCard(); if (st.order.filter(isFake).join() !== before) redraw();
+        };
+        chrome.storage.onChanged.addListener(signFound); cleanups.push(() => chrome.storage.onChanged.removeListener(signFound));
+        // Background checks are off: one person every 20 seconds, only while you're on this page
         let nextSign = 0;
         const signTimer = setInterval(() => {
-            if (document.visibilityState !== "visible" || !st.me) return;
+            if (document.visibilityState !== "visible" || !st.me || R.settings.of("friendPins").background !== false) return;
             const who = st.order.slice(0, 30).filter(id => st.presence[id] && L.presenceKind(st.presence[id]) === "offline" && Date.now() - (signAsked[id] || 0) > 5 * 60_000);
             if (who.length) lookForSign(who[nextSign++ % who.length]);
         }, 20_000);

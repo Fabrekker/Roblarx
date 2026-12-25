@@ -1,7 +1,7 @@
 <p align="center"><img src="extension/icons/icon128.png" width="96" alt="Roblarx"></p>
 <h1 align="center">Roblarx</h1>
 <p align="center"><b>The Roblox website, but better.</b><br>Your colors, your layout, QOL, your choice.</p>
-<p align="center">Browser extension · Windows only · Version 0.11.80 · <a href="#-get-it">Get it</a></p>
+<p align="center">Browser extension · Windows only · Version 0.11.82 · <a href="#-get-it">Get it</a></p>
 
 ## 🎨 Make it yours
 - **8 themes**, or build your own. They color the whole site.

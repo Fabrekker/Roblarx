@@ -407,6 +407,17 @@
         const b = (badges || []).map(x => ({ t: new Date(x.at).getTime(), place: x.place, game: x.game || "" })).filter(x => x.t > off + 2 * 60_000 && x.t <= now + 60_000).sort((x, y) => y.t - x.t)[0];
         return b ? { t: b.t, place: String(b.place || ""), game: b.game } : null;
     };
+    // Who to look at next: pinned, offline and longest due. Just went offline = every 2 minutes, today = every 5,
+    // longer = every 15, no badges to see = every 30
+    L.signsDue = function (order, play, asked, now, seen = {}, most = 6) {
+        const M = 60_000, rows = [];
+        for (const id of (order || []).slice(0, 60).map(String)) {
+            const e = (play || {})[id], off = e && e.v === "offline" ? e.o || e.fo || 0 : 0; if (!off) continue;
+            const every = (seen[id] === "" ? 30 : now - off < 180 * M ? 2 : now - off < 1440 * M ? 5 : 15) * M, late = (now - ((asked || {})[id] || 0)) / every;
+            if (late >= 1) rows.push({ id, every, late });
+        }
+        return rows.sort((a, b) => a.every - b.every || b.late - a.late).slice(0, most).map(r => r.id);
+    };
     // Does that badge still count? Only for the time they're offline now: once they were back on, it's over, and it takes a new badge
     L.signHolds = (e, sign) => { const off = e && e.v === "offline" ? e.o || e.fo || 0 : 0; return !!sign && off > 0 && sign.t > off; };
     L.signText = function (name, sign, now) {
@@ -565,9 +576,10 @@
     // rows = Roblox's server list, used = servers you were already sent to (newest first), by = "ping" | "decent" | "worst" | "most" | "least" | "random"
     const canJoin = s => s && /^[\w-]{1,64}$/.test(s.id || "") && s.maxPlayers > 0 && s.playing >= 0 && s.playing < s.maxPlayers, pingOf = s => (Number.isFinite(s.ping) && s.ping > 0 ? s.ping : Infinity);
     const byPing = (a, b) => (pingOf(a) === pingOf(b) ? b.playing - a.playing : pingOf(a) - pingOf(b));
+    // Ping settings and Random: a server with under 5 people only when there's no other new one
     L.pickServer = function (rows, used = [], by = "ping") {
         const open = (rows || []).filter(canJoin), roomy = open.filter(s => s.maxPlayers - s.playing >= 2); // one free spot is often gone by the time you're in
-        const fresh = list => list.filter(s => !used.includes(s.id)), pool = [fresh(roomy), fresh(open), open.filter(s => s.id !== used[0]), open].find(l => l.length) || [];
+        const fresh = list => list.filter(s => !used.includes(s.id)), lively = by === "most" || by === "least" ? roomy : roomy.filter(s => s.playing >= 5), pool = [fresh(lively), fresh(roomy), fresh(open), open.filter(s => s.id !== used[0]), open].find(l => l.length) || [];
         if (by === "random") return pool[Math.floor(Math.random() * pool.length)] || null;
         const known = s => (pingOf(s) === Infinity ? 1 : 0), middle = s => Math.abs(pingOf(s) - 90); // decent = in the middle of "Moderate" (60 to 120 ms)
         const order = { most: (a, b) => b.playing - a.playing || byPing(a, b), least: (a, b) => a.playing - b.playing || byPing(a, b), worst: (a, b) => known(a) - known(b) || pingOf(b) - pingOf(a) || 0, decent: (a, b) => known(a) - known(b) || middle(a) - middle(b) || 0 }[by] || byPing;

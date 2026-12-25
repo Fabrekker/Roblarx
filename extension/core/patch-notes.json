@@ -1,5 +1,14 @@
 [
   {
+    "v": "0.11.82",
+    "app": "1.4.36",
+    "date": "2026-12-25",
+    "added": [],
+    "fixed": [
+      "Join looks at more servers for your pick and almost never falls back to Roblox's own"
+    ]
+  },
+  {
     "v": "0.11.80",
     "app": "1.4.34",
     "date": "2026-12-25",
@@ -22,26 +31,5 @@
       "Continue, playtime and the activity log are always up to date",
       "No more ads flashing on Home, and cleaner cards"
     ]
-  },
-  {
-    "v": "0.11.27",
-    "app": "1.4.14",
-    "date": "2026-12-18",
-    "added": [
-      "Settings work without a refresh"
-    ],
-    "fixed": [
-      "Bell and pin switches"
-    ]
-  },
-  {
-    "v": "0.11.26",
-    "app": "1.4.13",
-    "date": "2026-12-18",
-    "added": [
-      "Bell buttons can be turned off in Connections",
-      "Changed some texts"
-    ],
-    "fixed": []
   }
 ]

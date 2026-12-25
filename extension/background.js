@@ -398,7 +398,7 @@ async function watchPicked() { // true = keep going
         return true;
     } catch { if (Net.pausedUntil() > Date.now()) await chrome.storage.session.set({ wait: Math.max(Net.pausedUntil(), Date.now() + 5 * 60_000) }); return true; }
 }
-chrome.alarms.onAlarm.addListener(a => { if (a.name === UPDATE) { checkUpdate(); fastLoop(); helperSync().catch(() => { }).then(recording).catch(() => { }); } else if (a.name === WATCH) return watch(); });
+chrome.alarms.onAlarm.addListener(a => { if (a.name === UPDATE) { checkUpdate(); fastLoop(); helperSync().catch(() => { }).then(recording).catch(() => { }).then(signs).catch(() => { }); } else if (a.name === WATCH) return watch(); });
 chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && Object.keys(c).some(k => /^alerts:|^settings$/.test(k))) fastLoop(); }); // picked someone: start right away
 fastLoop();
 // "Send test notification" (Settings > Notifications): a real notification with a made-up friend
@@ -455,6 +455,19 @@ function personalUpdate(id,p,baseline,when){
     };
     personalQueue=personalQueue.catch(()=>{}).then(write);
     return personalQueue;
+}
+// Pinned people who show offline: a newer public badge may show they're on. 6 people a minute, also without a Roblox tab
+async function signs(){
+    const me=await get("me");if(!me?.id||(await get("settings"))?.friendPins?.background===false)return;
+    const kPlay="play:"+me.id,k="fake:"+me.id,playNow=async()=>memory[kPlay]||(await get(kPlay))||{};
+    const asked=(await chrome.storage.session.get("signAsked")).signAsked||{},seen=(await chrome.storage.session.get("signSeen")).signSeen||{},due=L.signsDue(await get("order:"+me.id),await playNow(),asked,Date.now(),seen);
+    if(!due.length)return;
+    for(const id of due)asked[id]=Date.now();await chrome.storage.session.set({signAsked:asked}); // first, so a failed lookup waits its turn too
+    for(const id of due){
+        const s=L.signOfLife((await playNow())[id],await Net.badges(id,false,seen),Date.now());await chrome.storage.session.set({signSeen:seen});if(!s||(await get(k))?.[id]?.t>=s.t)continue;
+        if(!s.game&&s.place)try{const u=await Net.request(`https://apis.roblox.com/universes/v1/places/${Number(s.place)}/universe`,{});s.game=u?.universeId?(await Net.request(`https://games.roblox.com/v1/games?universeIds=${Number(u.universeId)}`,{})).data?.[0]?.name||"":""}catch{}
+        const all=(await get(k))||{};if(!(all[id]?.t>=s.t))await chrome.storage.local.set({[k]:{...all,[id]:s}});
+    }
 }
 // Once a minute: still recording. A day or more without that is shown on My Playtime as "Not recorded"
 let helperHas=[];

@@ -75,5 +75,15 @@
         }
         return out;
     }
-    root.RoblarxNet = { request, live, recent, presence, pausedUntil: () => pauseUntil };
+    // Someone's newest badges with the time they earned them (empty if their privacy hides it)
+    async function badges(userId, first = false, seen = null) { // seen = the badges from last time: still the same = nothing new, so the second lookup (their dates) is skipped
+        const base = `https://badges.roblox.com/v1/users/${Number(userId)}/badges`;
+        const list = ((await request(`${base}?limit=10&sortOrder=Desc`, {}, first)).data || []).filter(b => b.awarder);
+        const same = list.map(b => b.id).join(); if (seen && seen[userId] === same) return [];
+        if (!list.length) { if (seen) seen[userId] = ""; return []; }
+        const dates = new Map(((await request(`${base}/awarded-dates?badgeIds=${list.map(b => Number(b.id)).join(",")}`, {}, first)).data || []).map(x => [String(x.badgeId), x.awardedDate]));
+        if (seen) seen[userId] = same;
+        return list.map(b => ({ place: b.awarder.id, name: b.name || "", game: (b.awardingUniverse && b.awardingUniverse.name) || "", at: dates.get(String(b.id)) })).filter(b => b.at).sort((x, y) => new Date(y.at) - new Date(x.at));
+    }
+    root.RoblarxNet = { badges, request, live, recent, presence, pausedUntil: () => pauseUntil };
 })(typeof globalThis !== "undefined" ? globalThis : this);

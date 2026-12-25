@@ -138,13 +138,7 @@
             return list;
         },
         // Someone's newest badges with the time they earned them (empty if their privacy hides it)
-        async badges(userId) {
-            const base = `https://badges.roblox.com/v1/users/${Number(userId)}/badges`;
-            const list = ((await R.request(`${base}?limit=10&sortOrder=Desc`, {}, true)).data || []).filter(b => b.awarder);
-            if (!list.length) return [];
-            const dates = new Map(((await R.request(`${base}/awarded-dates?badgeIds=${list.map(b => Number(b.id)).join(",")}`, {}, true)).data || []).map(x => [String(x.badgeId), x.awardedDate]));
-            return list.map(b => ({ place: b.awarder.id, name: b.name || "", game: (b.awardingUniverse && b.awardingUniverse.name) || "", at: dates.get(String(b.id)) })).filter(b => b.at).sort((x, y) => new Date(y.at) - new Date(x.at));
-        },
+        badges: userId => globalThis.RoblarxNet.badges(userId, true),
         async gameOfPlace(place) { const u = await R.request(`https://apis.roblox.com/universes/v1/places/${Number(place)}/universe`, {}, true); const g = u && u.universeId ? await R.api.game(u.universeId) : null; return g ? g.name : ""; },
         presence: (ids, first) => globalThis.RoblarxNet.presence(ids, first),
         async headshots(ids) {
