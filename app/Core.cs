@@ -60,9 +60,10 @@ static class Core
     }
 
     // Is there something newer? Then download it, check it, put it in place. Says what it's doing through step(0..2).
+    public static string BusyName { get { return "Roblarx-" + Math.Abs(Folder.ToLowerInvariant().GetHashCode()); } } // held while an update is being put in place
     public static bool Update(Action<int> step)
     {
-        using (var one = new Mutex(false, "Roblarx-" + Math.Abs(Folder.ToLowerInvariant().GetHashCode())))
+        using (var one = new Mutex(false, BusyName))
         {
             try { if (!one.WaitOne(60000)) return false; } catch (AbandonedMutexException) { }
             try { return UpdateNow(step ?? (i => { })); } finally { one.ReleaseMutex(); }

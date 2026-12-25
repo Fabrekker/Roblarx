@@ -21,8 +21,9 @@
         async restoreIfGone() {
             try {
                 const copy = JSON.parse(localStorage.getItem(COPY_KEY) || "null");
-                if (!L.shouldRestore(await chrome.storage.local.get(null), copy)) return false;
-                await chrome.storage.local.set(L.yourData(copy.data));
+                const missing = L.recoveryData(await chrome.storage.local.get(null), copy);
+                if (!Object.keys(missing).length) return false;
+                await chrome.storage.local.set(missing);
                 log("your data was gone; brought it back from the second copy");
                 return true;
             } catch (e) { log("second copy not readable", e); return false; }
@@ -103,12 +104,13 @@
     };
 
     // ---------- Roblox lookups (the gentle request helper itself is core/net.js) ----------
-    R.request = globalThis.RoblarxNet.request;
+    R.request = globalThis.RoblarxNet.request; R.liveLookup = globalThis.RoblarxNet.live; R.recentLookups = globalThis.RoblarxNet.recent;
     const chunks = (arr, n) => { const out = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out; };
 
     const games = new Map();
+    let asking = null;
     R.api = {
-        me: () => R.request("https://users.roblox.com/v1/users/authenticated"),
+        me: () => asking ||= R.request("https://users.roblox.com/v1/users/authenticated").finally(() => { asking = null; }), // several parts want to know when a page opens: one lookup for all of them
         // Everyone you're connected with. Roblox's older list stops at 200 people, so the newer one is read page by
         // page until the end. `known` = the list we already had: if Roblox cuts us off halfway, nobody disappears.
         async friends(userId, known = []) {
@@ -205,7 +207,7 @@
         return e;
     };
     // Is this one of our own pieces on the page? (Roblox's own boxes can carry a roblarx- class too, so these are named one by one)
-    const OURS = ".roblarx-row, .roblarx-panel, .roblarx-gamecard, .roblarx-toast, .roblarx-alerts, .roblarx-joinpop, .roblarx-sectools, .roblarx-layoutbar, .roblarx-layoutbtn, .roblarx-dropline, .roblarx-cardpin, .roblarx-cardring";
+    const OURS = ".roblarx-row, .roblarx-panel, .roblarx-gamecard, .roblarx-toast, .roblarx-alerts, .roblarx-joinpop, .roblarx-sectools, .roblarx-layoutbar, .roblarx-layouttop, .roblarx-layoutbtn, .roblarx-dropline, .roblarx-cardpin, .roblarx-cardring";
     R.isOurs = n => !!(n && n.closest && n.closest(OURS));
     R.waitFor = (find, timeoutMs = 20_000) => new Promise(resolve => {
         const hit = find();

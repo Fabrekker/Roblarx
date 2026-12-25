@@ -282,55 +282,42 @@
         }
         return out;
     };
-    // Activity log: what changed between two snapshots (game / who with / online / offline / left a game)
+    // Activity log: what changed between two snapshots (game / who with / online / offline / left a game). Everything counts, AFK too:
+    // who is AFK only matters for notifications (alertsFrom), never for the log
     L.activityFrom = function (before, after, now) {
         const out = [];
         for (const [id, a] of Object.entries(after || {})) {
             const b = before && before[id]; if (!a || !b || !b.v || !a.v) continue;
-            const same = a.v === "game" && stillIn(b, a, now), was = !same ? "" : (b.k === a.k ? b.sub : b.last.sub) || "", knew = same && !!(b.k === a.k ? b.pp : b.last.pp), moved = knew && (a.sub || "") !== was; // moved = another place of the same game (only when their last place was known: just finding out isn't moving)
-            // AFK worlds are never listed (they aren't playing), and what led there goes too. Came from a real game: only that they left it
-            if (a.v === "game" && L.inAfk(a)) {
-                if (b.v === "game" && b.k !== a.k) { if (!L.inAfk(b)) out.push({ t: now, id, kind: "left" }); } else if (b.v !== "game" || moved) out.push({ t: now, id, kind: "back", afk: a.k, ...(b.afk && b.afk.k === a.k ? { since: b.afk.t } : {}) });
-                continue;
-            }
-            // Came out of an AFK world: most of the time it's the rejoin, so this is only shown once it turns out to be real
-            const fromAfk = (b.v === "game" && L.inAfk(b)) || (!!b.afk && now - b.afk.t < RETURN);
-            if (fromAfk && a.v === "online") { if (b.v === "offline") out.push({ t: now, id, kind: "back", from: "offline" }); continue; }
-            if (fromAfk && a.v === "offline") continue; // AFK, then gone: they never did anything
-            const passing = fromAfk && a.v === "game" && !a.sub && (b.k === a.k || (b.last && b.last.k === a.k) || (b.afk && b.afk.k === a.k)) ? { wait: PASSING } : {};
-            if (same && moved && b.v !== "game") out.push({ t: now, id, kind: "back" }); // dropped out, then came back somewhere else in the game: only where they are now counts
-            if (same && !moved) { if (b.v !== "game") out.push({ t: now, id, kind: "back" }); } // "back" isn't shown: it takes back the "left" from a moment ago
-            else if (a.v === "game" && (b.v !== "game" || b.g !== a.g || moved)) {
-                const host = a.g ? (a.w || []).find(m => m !== id && before[m] && before[m].v === "game" && before[m].g === a.g) : null;
-                out.push({ t: now, id, kind: "game", game: a.n || "", pl: a.pl || "", k: a.k || "", on: b.v === "offline" && !wasBlip(b, now), ...(a.sub ? { sub: a.sub } : {}), ...(moved ? { moved: true } : {}), ...passing, ...(host ? { with: String(host) } : {}) });
-            } else if (b.v === "game" && a.v === "online") out.push({ t: now, id, kind: "left" });
-            else if (b.v === "offline" && a.v === "online") out.push(wasBlip(b, now) ? { t: now, id, kind: "back", from: "offline" } : { t: now, id, kind: "online" });
-            else if (b.v !== "offline" && a.v === "offline") { const l = b.k ? b : b.last; out.push({ t: now, id, kind: "offline", ...(l && L.inAfk(l) ? { idle: l.end || b.a || now } : {}) }); } // idle = all they did before this was being AFK, until then
-            else if (a.v === "studio" && b.v !== "studio") out.push({ t: now, id, kind: "studio" });
+            if (a.v !== "game") { if (a.v !== b.v) out.push({ t: now, id, kind: b.v === "game" && a.v === "online" ? "left" : a.v }); continue; }
+            const same = stillIn(b, a, now), was = !same ? "" : (b.k === a.k ? b.sub : b.last.sub) || "", knew = same && !!(b.k === a.k ? b.pp : b.last.pp), moved = knew && (a.sub || "") !== was; // moved = another place of the same game (only when their last place was known: just finding out isn't moving)
+            // Another server of the same place isn't news, except in an AFK place: that's the rejoin
+            if (b.v === "game" && b.k === a.k && !moved && !(L.inAfk(a) && L.inAfk(b) && a.g && b.g && a.g !== b.g)) continue;
+            const host = a.g ? (a.w || []).find(m => m !== id && before[m] && before[m].v === "game" && before[m].g === a.g) : null;
+            out.push({ t: now, id, kind: "game", game: a.n || "", pl: a.pl || "", k: a.k || "", on: b.v === "offline", ...(a.sub ? { sub: a.sub } : {}), ...(moved ? { moved: true } : {}), ...(L.inAfk(a) ? { rest: 1 } : host ? { with: String(host) } : {}) });
         }
         return out;
     };
-    // New entries into the log, without repeats: "back" removes what turned out to be a blip, and going back and forth between
-    // the same places of a game is listed once per half hour
+    // Roblox shows people as gone for a few seconds while they switch servers or places: that's not leaving, so back within BLINK
+    // takes that line out again. Everything else stays in the log, always. The helper has the same rule (Helper.cs, Settle)
+    const BLINK = 20_000, inPlace = (x, y) => !!x && x.kind === "game" && x.k === y.k && (x.sub || "") === (y.sub || ""), afkLine = e => L.isAfkPlace(e.sub) || L.isAfk(e.game);
+    // A full log: the oldest entries go, your bell people's last
+    L.trimLog = function (list, max) {
+        let over = list.length - max; if (over <= 0) return list;
+        const kept = list.filter(e => e.bell || over-- <= 0);
+        return kept.slice(-max);
+    };
     L.addActivity = function (list, entries) {
         let out = list || [];
-        for (const e of entries || []) {
-            if (e.afk && e.since) out = out.filter(x => !(x.id === e.id && x.t >= e.since && !(x.kind === "game" && x.sub && !L.isAfkPlace(x.sub)) && !(x.kind === "game" && x.wait && e.t - x.t >= x.wait))); // the whole rejoin; really played the main game in between = stays
-            if (e.afk) {
-                out = out.filter(x => !(x.id === e.id && x.kind === "game" && x.k === e.afk && !x.sub && e.t - x.t < PASSING)); // got on, main place, straight to the AFK world: never mind
-                const l = out.reduce((a, x) => (x.id === e.id && (!a || x.t >= a.t) ? x : a), null);
-                if (l && l.kind === "game" && l.k === e.afk && !L.isAfkPlace(l.sub)) { out = out.concat({ t: e.t, id: e.id, kind: "left", ...(l.bell !== undefined ? { bell: l.bell } : {}) }); continue; } // they were playing until now
-            }
-            if (e.idle) { // after being AFK, "went offline" only counts if the log says they got on since
-                const l = out.reduce((a, x) => (x.id === e.id && (!a || x.t >= a.t) ? x : a), null), { idle, ...plain } = e;
-                if (l && l.t > idle && (l.kind === "online" || l.kind === "studio")) out = out.concat(plain);
-                continue;
-            }
-            if (e.kind === "back") {
-                if (e.since) { out = out.filter(x => !(x.id === e.id && x.t >= e.since && !(x.kind === "game" && x.sub))); continue; } // another real sub-place in between stays listed
-                const lastGame = out.reduce((t, x) => (x.id === e.id && x.kind === "game" && x.t > t ? x.t : t), 0);
-                out = out.filter(x => !(x.id === e.id && e.t - x.t < RETURN && (e.from ? x.kind === "offline" : x.kind !== "game" && x.t > lastGame)));
-            } else if (!(e.moved && out.some(x => x.id === e.id && x.kind === "game" && x.k === e.k && (x.sub || "") === (e.sub || "") && e.t - x.t < 30 * 60_000))) out = out.concat(e);
+        const lastOf = id => out.reduce((a, x) => (x.id === id && (!a || x.t >= a.t) ? x : a), null);
+        for (const { ...e } of entries || []) {
+            let blink = false, last = lastOf(e.id);
+            if (e.kind !== "offline" && e.kind !== "left") while (last && (last.kind === "offline" || last.kind === "left") && e.t - last.t < BLINK) { const gone = last; out = out.filter(x => x !== gone); blink = true; last = lastOf(e.id); }
+            if (e.kind === "game") {
+                if (inPlace(last, e) && !afkLine(e)) continue; // still where they were
+                if (blink) e.on = false; else if (last && last.kind !== "game") delete e.moved; // really gone in between: they joined again
+                if (e.rest && e.bell !== undefined) e.bell = false; // AFK never notifies
+            } else if (e.kind === "online" && blink) { if (!last || last.kind !== "game") continue; e.kind = "left"; } // they were never off, only out of their game
+            out = out.concat(e);
         }
         return out;
     };
@@ -401,21 +388,16 @@
     L.shortPlace = (game, sub) => { const m = /^(.+?)\s*[:|\u2013\u2014-]\s*(.+)$/.exec(sub || ""), plain = s => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, ""); return m && plain(m[1]) && plain(game).includes(plain(m[1])) ? m[2] : sub || ""; };
     L.afkNow = (play, ids, now) => (ids || []).map(id => { const r = (play || {})[id], a = r && (r.v === "game" && L.inAfk(r) ? r : r.afk && now - r.afk.t < 2 * 60_000 ? r.afk : null); return a && a.af ? { id, t: a.af, exact: !!a.afx, game: r.n || "", sub: L.shortPlace(r.n, a.sub) } : null; }).filter(Boolean).sort((a, b) => a.t - b.t);
     L.ticking = (ms, exact) => { const s = Math.max(0, Math.floor(ms / 1000)), two = n => String(n).padStart(2, "0"); return `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}${exact ? "" : "+"}`; };
-    // What the log shows: entries from older versions that were only AFK worlds (or their rejoins) are left out. Nothing is deleted
-    L.withoutAfk = function (list, now = Date.now()) {
+    // Older versions wrote "left their game" when someone went AFK: for people who are AFK right now, that line says where they went
+    L.leftToRest = function (list, play, now) {
+        let changed = false; const undo = [];
+        const out = (list || []).map(e => { const r = (play || {})[e.id]; if (e.kind !== "left" || !r || r.v !== "game" || !L.inAfk(r) || !r.pt || Math.abs(e.t - r.pt) > 5000) return e; changed = true; undo.push({ id: e.id, t: e.t }); return { t: e.t, id: e.id, kind: "game", game: r.n || "", pl: r.pl || "", k: r.k || "", on: false, moved: true, ...(r.sub ? { sub: r.sub } : {}), rest: 1, bell: false, u: now }; });
+        return { list: out, undo, changed };
+    };
+    // What the log shows: everything, AFK too. Only a line from an older version that says where they already were is left out. Nothing is deleted
+    L.logLines = function (list) {
         const last = {}, hide = new Set();
-        for (const e of (list || []).slice().sort((a, b) => a.t - b.t)) {
-            if (e.wait && now - e.t < e.wait) { hide.add(e); continue; } // maybe only an AFK rejoin: wait and see
-            const p = last[e.id] || (last[e.id] = {});
-            if (e.kind !== "game") { // straight after being AFK: they left or went offline without doing anything
-                if ((e.kind === "offline" && e.wait) || ((e.kind === "offline" || e.kind === "left") && p.game && (L.isAfkPlace(p.game.sub) || L.isAfk(p.game.game)) && !(p.off && p.off.t > p.game.t))) hide.add(e);
-                p.off = e; continue;
-            }
-            const back = p.off && p.off.t > (p.game ? p.game.t : 0) ? p.off : null, same = p.game && p.game.k === e.k;
-            const again = same && (e.sub || "") === (p.game.sub || "") && (!back || e.t - back.t < RETURN), blip = !p.game && back && e.t - back.t < 15_000;
-            if (L.isAfkPlace(e.sub) || L.isAfk(e.game) || again || blip) { hide.add(e); if (back && e.t - back.t < RETURN) hide.add(back); }
-            p.game = e;
-        }
+        for (const e of (list || []).slice().sort((a, b) => a.t - b.t)) { if (e.kind === "game" && inPlace(last[e.id], e) && !afkLine(e)) hide.add(e); last[e.id] = e; }
         return hide.size ? list.filter(e => !hide.has(e)) : list || [];
     };
     // Shows offline, but really on? Only with proof: a badge (public on their profile) earned after Roblox already showed them
@@ -425,6 +407,8 @@
         const b = (badges || []).map(x => ({ t: new Date(x.at).getTime(), place: x.place, game: x.game || "" })).filter(x => x.t > off + 2 * 60_000 && x.t <= now + 60_000).sort((x, y) => y.t - x.t)[0];
         return b ? { t: b.t, place: String(b.place || ""), game: b.game } : null;
     };
+    // Does that badge still count? Only for the time they're offline now: once they were back on, it's over, and it takes a new badge
+    L.signHolds = (e, sign) => { const off = e && e.v === "offline" ? e.o || e.fo || 0 : 0; return !!sign && off > 0 && sign.t > off; };
     L.signText = function (name, sign, now) {
         const m = Math.max(0, Math.round((now - sign.t) / 60_000)), h = Math.round(m / 60), d = Math.round(h / 24), n = (x, w) => `${x} ${w}${x === 1 ? "" : "s"} ago`;
         return `${name} got a badge${sign.game ? ` in ${sign.game}` : ""} ${m < 1 ? "just now" : m < 60 ? n(m, "minute") : h < 24 ? n(h, "hour") : n(d, "day")} (${new Date(sign.t).toLocaleDateString("en-US", { month: "long", day: "numeric" })})`;
@@ -449,18 +433,35 @@
         if (withName) return n.on ? `${name} is on, joined ${withName} in ${g}` : `${name} joined ${withName} in ${g}`;
         return n.on ? `${name} is on, playing ${g}` : `${name} joined ${g}`;
     };
-    // "Today, 3:12 PM" / "Yesterday, 11:40 PM" / "Dec 15, 9:03 PM"
+    L.clockText = t => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s+(?=[AP]M$)/, "");
+    // How many midnights ago: 0 = today, 1 = yesterday. The day changes at 12 AM, not 24 hours later
+    L.dayGap = (t, now) => Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 86_400_000);
+    // "Today", "Yesterday", "Dec 23"; with the year when it's another year, or always (year = true)
+    L.dayText = function (t, now, year) {
+        const gap = L.dayGap(t, now), d = new Date(t);
+        if (gap <= 1) return gap === 1 ? "Yesterday" : "Today";
+        return d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + (year || d.getFullYear() !== new Date(now).getFullYear() ? `, ${d.getFullYear()}` : "");
+    };
     L.whenText = function (t, now) {
         if (!t) return "";
-        const d = new Date(t), days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 86_400_000);
-        const at = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " ");
-        return `${days <= 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${at}`;
+        const at = L.clockText(t);
+        return `${L.dayText(t, now)}, ${at}`;
+    };
+    // A session in two short lines: the day it began ("Today", "Dec 23, 2026"), and "3:10AM - 4:32AM" ("3:10AM - Now")
+    L.sessionText = function (from, to, now, playing) {
+        const start = from && (playing || to - from >= 60_000) ? from : 0, day = L.dayText(start || to, now, true), a = L.clockText(start || to), b = playing ? "Now" : L.clockText(to);
+        if (!start) return { day, time: playing ? "Now" : a };
+        return { day, time: `${a} - ${b}` };
     };
     // The card's "Playtime:" value: to the minute. "+" = at least (they were already playing when nobody was looking yet)
+    L.liveDuration = ms => {
+        const t=Math.max(0,Math.floor(ms/1000)), d=Math.floor(t/86400), h=Math.floor(t/3600)%24, m=Math.floor(t/60)%60, pad=n=>String(n).padStart(2,"0");
+        return (d?d+"d ":"")+(d||h?h+"h ":"")+(d||h||m?(d||h?pad(m):m)+"m ":"")+(t>=60?pad(t%60):t%60)+"s";
+    };
     L.playText = function (e, now) {
         if (!e || !e.k || !e.t) return "";
         const exact = ms => { const m = Math.floor(ms / 60_000), h = Math.floor(m / 60), d = Math.floor(h / 24); return (d >= 2 ? [[d, "d"], [h % 24, "h"]] : [[h, "h"], [m % 60, "m"]]).filter(([n]) => n).map(([n, w]) => n + w).join(" "); }; // "16h 42m"
-        if (e.x) return exact(now - e.t) || "just started"; // we saw them start: to the minute
+        if (e.x) return exact(now - e.t) || "Just Started"; // we saw them start: to the minute
         const since = Math.min(e.t, e.c || e.t), least = exact(now - since); // already playing when we first looked: at least this long (a badge can prove they were on earlier)
         return least ? `${least}+` : "";
     };
@@ -497,7 +498,7 @@
     L.agoText = (when, now) => {
         const t = Date.parse(when);
         if (Number.isNaN(t)) return "";
-        const d = Math.floor((now - t) / 86_400_000);
+        const d = L.dayGap(t, now);
         if (d < 1) return "Today";
         if (d < 2) return "Yesterday";
         if (d < 30) return `${d} days ago`;
@@ -560,12 +561,31 @@
         };
     };
 
+    // ---------- Server search ----------
+    // rows = Roblox's server list, used = servers you were already sent to (newest first), by = "ping" | "decent" | "worst" | "most" | "least" | "random"
+    const canJoin = s => s && /^[\w-]{1,64}$/.test(s.id || "") && s.maxPlayers > 0 && s.playing >= 0 && s.playing < s.maxPlayers, pingOf = s => (Number.isFinite(s.ping) && s.ping > 0 ? s.ping : Infinity);
+    const byPing = (a, b) => (pingOf(a) === pingOf(b) ? b.playing - a.playing : pingOf(a) - pingOf(b));
+    L.pickServer = function (rows, used = [], by = "ping") {
+        const open = (rows || []).filter(canJoin), roomy = open.filter(s => s.maxPlayers - s.playing >= 2); // one free spot is often gone by the time you're in
+        const fresh = list => list.filter(s => !used.includes(s.id)), pool = [fresh(roomy), fresh(open), open.filter(s => s.id !== used[0]), open].find(l => l.length) || [];
+        if (by === "random") return pool[Math.floor(Math.random() * pool.length)] || null;
+        const known = s => (pingOf(s) === Infinity ? 1 : 0), middle = s => Math.abs(pingOf(s) - 90); // decent = in the middle of "Moderate" (60 to 120 ms)
+        const order = { most: (a, b) => b.playing - a.playing || byPing(a, b), least: (a, b) => a.playing - b.playing || byPing(a, b), worst: (a, b) => known(a) - known(b) || pingOf(b) - pingOf(a) || 0, decent: (a, b) => known(a) - known(b) || middle(a) - middle(b) || 0 }[by] || byPing;
+        return [...pool].sort(order)[0] || null;
+    };
+    // The server with the most friends, then the best ping. A full one can't be joined
+    L.pickFriendServer = rows => (rows || []).filter(s => canJoin(s) && (s.players || []).some(p => p && p.id)).map(s => ({ ...s, players: s.players.filter(p => p && p.id) })).sort((a, b) => b.players.length - a.players.length || byPing(a, b))[0] || null;
     // ---------- Account safety ----------
     // The ONLY requests Roblarx can make: looking things up, the same way Roblox's own pages do. Anything that could
     // change something on the account (friend, message, trade, buy, settings...) isn't on the list, so it's refused.
     // The two POSTs are lookups too (Roblox wants the list of people in the request body).
     const ALLOWED = {
         GET: [
+            /^thumbnails\.roblox\.com\/v1\/places\/gameicons$/,
+            /^thumbnails\.roblox\.com\/v1\/assets$/,
+            /^games\.roblox\.com\/v1\/games\/\d+\/servers\/(Public|Friend)$/, // the server lists on a game's page
+            /^apis\.roblox\.com\/search-api\/omni-search$/, // Roblox's own search
+            /^thumbnails\.roblox\.com\/v1\/games\/icons$/,
             /^users\.roblox\.com\/v1\/users\/authenticated$/,
             /^friends\.roblox\.com\/v1\/users\/\d+\/friends(\/find)?$/,
             /^thumbnails\.roblox\.com\/v1\/users\/avatar-headshot$/,
@@ -575,7 +595,7 @@
             /^apis\.roblox\.com\/universes\/v1\/places\/\d+\/universe$/, // which game a badge's place belongs to
             /^develop\.roblox\.com\/v1\/universes\/\d+\/places$/, // the public list of a game's places (sub-place names)
         ],
-        POST: [/^users\.roblox\.com\/v1\/users$/, /^presence\.roblox\.com\/v1\/presence\/users$/],
+        POST: [/^users\.roblox\.com\/v1\/users$/, /^presence\.roblox\.com\/v1\/presence\/users$/, /^thumbnails\.roblox\.com\/v1\/batch$/],
     };
     L.isAllowedRequest = function (url, method = "GET") {
         let u;
@@ -591,11 +611,20 @@
     // ---------- Keeping your data safe ----------
     // The part of the saved data that's really yours: settings and your order for every account. Not the lists and
     // counters that Roblarx can load again by itself.
-    L.yourData = all => Object.fromEntries(Object.entries(all || {}).filter(([k]) => k === "settings" || k === "dataVersion" || k.startsWith("order:") || k.startsWith("layout:")));
+    L.yourData = all => Object.fromEntries(Object.entries(all || {}).filter(([k]) => k === "settings" || k === "dataVersion" || k.startsWith("order:") || k.startsWith("layout:") || k.startsWith("personal:") || k.startsWith("playView:") || k.startsWith("serverSort:")));
     // Bring the second copy back only when the main data is completely gone (never over anything that's still there).
     L.shouldRestore = (all, copy) => Object.keys(L.yourData(all)).length === 0 && !!copy && copy.app === "Roblarx" && !!copy.data
         && typeof copy.data === "object" && Object.keys(L.yourData(copy.data)).length > 0;
 
+    // Recover missing account records without rolling back surviving settings or timers.
+    L.recoveryData = (all, copy) => {
+        if (all?.settings?.general?.secondCopy === false || copy?.app !== "Roblarx" || !copy.data) return {};
+        if (L.shouldRestore(all, copy)) return L.yourData(copy.data);
+        return Object.fromEntries(Object.entries(copy.data).filter(([key,value]) =>
+            !Object.hasOwn(all,key) && (/^personal:\d+$/.test(key) && value?.games && typeof value.games === "object" ||
+                (/^serverSort:(?:guest|\d+)$/.test(key) && ["players","open","ping","recommended"].includes(value)) ||
+                /^playView:\d+$/.test(key) && ["month","all","recent"].includes(value))));
+    };
     root.RoblarxLogic = L;
     if (typeof module !== "undefined" && module.exports) module.exports = L;
 })(typeof globalThis !== "undefined" ? globalThis : this);

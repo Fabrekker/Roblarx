@@ -1,0 +1,24 @@
+/* The arrow on the left menu (page/left-menu.js): a small tab that grows out of the menu's edge, in the menu's own colors.
+   1141px is Roblox's own number for that menu. Never a :has() on the page or its body here: Brave would check the whole page again
+   for every game Home adds, and the page freezes */
+.roblarx-menu-arrow { display: none; }
+@media (min-width: 1141px) {
+    .roblarx-menu-arrow.is-here { position: fixed; z-index: var(--rx-menu-z, 900); top: 50vh; left: calc(var(--rx-menu-edge, 289px) - 1px); width: 21px; height: 56px; margin: -28px 0 0; padding: 0 2px 0 0; display: grid; place-items: center; box-sizing: border-box; border: 1px solid var(--rx-menu-line, #2b2d33); border-left: 0; border-radius: 0 12px 12px 0; background: var(--rx-menu-bg, #121215); color: var(--rx-menu-text, #d5d7dd); cursor: pointer; }
+    .roblarx-menu-arrow svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .roblarx-menu-arrow.is-here:hover { background: color-mix(in srgb, var(--rx-menu-text, #d5d7dd) 12%, var(--rx-menu-bg, #121215)); }
+    .roblarx-menu-arrow:focus-visible { outline: 2px solid #335fff; outline-offset: 1px; }
+    /* Only the page and its footer, never Roblox's own --left-nav-reserved-width: everything on the page inherits that, so changing it
+       makes the browser go over every single piece again before the menu can start to move */
+    html[data-roblarx-menu-page="wide"] .no-gutter-ads main.container-main { margin-left: 0 !important; }
+    html[data-roblarx-menu-page="wide"] .no-gutter-ads footer.container-footer { margin-left: 0 !important; width: 100% !important; }
+    html[data-roblarx-menu="closed"] .left-nav { transform: translateX(-100%) !important; visibility: hidden; }
+    html[data-roblarx-menu="closed"] .roblarx-menu-arrow.is-here { left: 0; }
+    /* Which way it points comes straight from the menu being open or closed, so it can't be wrong. It turns when the menu is halfway */
+    html .roblarx-menu-arrow svg { rotate: none; transform: none; transition: transform 0s linear .13s; }
+    html[data-roblarx-menu="closed"] .roblarx-menu-arrow svg { transform: rotate(180deg); }
+    /* The slide itself is in page/left-menu.js: menu, arrow and page on one clock. Never a transition here: separate ones drift apart
+       when the browser is busy, and the page's margin or width would lay out the whole page again on every frame */
+    html[data-roblarx-menu-moves] .left-nav { visibility: visible !important; transition: none !important; will-change: translate; }
+    html[data-roblarx-menu-moves] .roblarx-menu-arrow { transition: none !important; will-change: translate; }
+    html[data-roblarx-menu-moves] main.container-main, html[data-roblarx-menu-moves] footer.container-footer { transition: none !important; will-change: translate; }
+}

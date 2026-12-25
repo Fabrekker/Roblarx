@@ -3,10 +3,65 @@
 //    number changed and reloads the extension. Reloading keeps all saved data; only removing the extension clears it.
 // 2. Play times: every 2 minutes it refreshes who's playing what (every minute for the people picked for notifications), so play time is right and statuses are already there
 //    when you open Roblox. Lookups only, about 1 small request per 50 connections each time.
-importScripts("core/logic.js", "core/schema.js", "core/net.js");
+importScripts("core/logic.js", "core/schema.js", "core/net.js", "core/playtime.js");
 const L = globalThis.RoblarxLogic, Net = globalThis.RoblarxNet;
 const UPDATE = "roblarx-update-check", WATCH = "roblarx-watch";
 const get = async k => (await chrome.storage.local.get(k))[k];
+
+// A single worker serializes notices across tabs. Only a visible tab can acknowledge one.
+const noticeKey = "homeUpdateNotice";
+let noticeQueue = Promise.resolve();
+function enqueueNotice(job) {
+    const result = noticeQueue.then(job);
+    noticeQueue = result.catch(() => {});
+    return result;
+}
+function newerBuild(version, previous) {
+    const a = version.split(".").map(Number), b = previous.split(".").map(Number);
+    for (let i = 0; i < 4; i++) {
+        if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+    }
+    return false;
+}
+async function noticeState(details) {
+    const version = chrome.runtime.getManifest().version;
+    const old = await get(noticeKey);
+    if (old?.version === version && details?.reason !== "install") return old;
+    const previous = old?.version || details?.previousVersion;
+    const pending = details?.reason !== "install" && !!previous && newerBuild(version, previous);
+    const state = { version, pending };
+    await chrome.storage.local.set({ [noticeKey]: state });
+    return state;
+}
+chrome.runtime.onInstalled.addListener(details => {
+    if (details?.reason === "update" || details?.reason === "install")
+        enqueueNotice(() => noticeState(details));
+    // My Playtime's date and time is off for new people. Whoever already had it on their cards keeps it
+    const had = details?.reason === "update" && details.previousVersion;
+    if (had && !newerBuild("0.11.59", had) && newerBuild("0.11.64", had)) keepWhen().catch(() => { });
+});
+async function keepWhen() {
+    const s = (await chrome.storage.local.get("settings")).settings || {};
+    if ((s.general || {}).playtimeWhen === undefined) await chrome.storage.local.set({ settings: { ...s, general: { ...s.general, playtimeWhen: true } } });
+}
+async function deliverNotice(tabId) {
+    const state = await noticeState();
+    if (!state.pending) return;
+    let lines = [];
+    try {
+        const entries = await (await fetch(chrome.runtime.getURL("core/patch-notes.json"))).json();
+        const entry = entries.find(n => n.v === state.version);
+        if (entry) lines = [...(entry.added || []), ...(entry.fixed || [])].filter(x => typeof x === "string");
+    } catch { /* An update can ship without notes. */ }
+    const result = await chrome.tabs.sendMessage(tabId, { type: "showUpdateNotice", version: state.version, lines }, { frameId: 0 });
+    if (result?.shown) await chrome.storage.local.set({ [noticeKey]: { ...state, pending: false } });
+}
+chrome.runtime.onMessage.addListener((m, from, answer) => {
+    if (m?.type !== "noticeReady" || from.id !== chrome.runtime.id || from.frameId !== 0 || !from.tab?.active ||
+        m.version !== chrome.runtime.getManifest().version) return;
+    enqueueNotice(() => deliverNotice(from.tab.id)).then(() => answer(true), () => answer(false));
+    return true;
+});
 
 async function schedule() {
     if (!(await chrome.alarms.get(UPDATE))) chrome.alarms.create(UPDATE, { periodInMinutes: 1 });
@@ -30,7 +85,7 @@ async function takeOverTabs() {
     for (const t of await chrome.tabs.query({ url: "https://www.roblox.com/*", discarded: false })) {
         try {
             const target = { tabId: t.id }, [r] = await chrome.scripting.executeScript({ target, func: () => {
-                if (globalThis.roblarxHere) return "here"; // this tab opened after the update: it has the new version already
+                if (globalThis.roblarxHere || globalThis.RoblarxLogic) return "here"; // this tab opened after the update: it has the new version already, or its first part and the rest comes by itself (never two at once)
                 const html = document.documentElement; html.removeAttribute("data-roblarx-left");
                 document.dispatchEvent(new CustomEvent("roblarx:bye"));
                 return html.hasAttribute("data-roblarx-left") || !document.querySelector(".roblarx-themed") ? "go" : "old"; // old = from before this existed: it shows its own "Refresh"
@@ -65,44 +120,48 @@ const settled = (async () => {
     await chrome.storage.local.set({ defaultsKept: 1 });
 })().catch(() => { });
 async function keepDays() { await settled; const k = Number((((await get("settings")) || {}).general || {}).keepDays ?? 3); return k > 0 ? k : 0; }
-const logsEveryone = async () => ((await get("ui")) || {}).activityEveryone === true || ((await get("helper")) || {}).everyone === true;
 const logOn = async () => (((await get("settings")) || {}).general || {}).activityLog !== false; // "Activity log" off: nothing is written down, and the log isn't even loaded
 let loggedAt = 0; // when something was last written down (0 = not known yet, the background just started)
 // "Delete stats after" also works while nothing new is written down; looked at once an hour
 let tidiedAt = 0;
 async function tidyLog(me) {
     if (Date.now() - tidiedAt < 3_600_000) return; tidiedAt = Date.now();
+    const fixed = L.leftToRest(await get(`activity:${me}`), memory[`play:${me}`] || (await get(`play:${me}`)), Date.now());
+    if (fixed.changed) { await chrome.storage.local.set({ [`activity:${me}`]: fixed.list, [`undo:${me}`]: ((await get(`undo:${me}`)) || []).concat(fixed.undo).slice(-200) }); loggedAt = Date.now(); }
     const days = await keepDays(); if (!days) return;
     const k = `activity:${me}`, cut = Date.now() - days * 86_400_000, list = await get(k);
     if (list && list.some(e => e.t < cut)) await chrome.storage.local.set({ [k]: list.filter(e => e.t >= cut) });
 }
-// "Everyone" picked: fill in what friends played before that, once (again after it was off for a while)
+// The log always has everyone; "Bell" and "Everyone" only pick what you see. What friends played before that is filled in
+// once (again after the log was off for a while)
 async function fillIn(me) {
-    const on = (await logOn()) && (await logsEveryone()), was = await get("filledIn");
+    const on = await logOn(), was = await get("filledIn");
     if (!on) { if (was) await chrome.storage.local.set({ filledIn: 0 }); return; }
     if (was) return;
     const k = `activity:${me}`, days = await keepDays(), list = (await get(k)) || [], play = memory[`play:${me}`] || (await get(`play:${me}`)) || {}, watch = new Set(((await get(`alerts:${me}`)) || []).map(String));
     const now = Date.now(), rows = L.sessionsToLog(play, list, now - Math.min(days || 7, 7) * 86_400_000).map(e => ({ ...e, bell: watch.has(e.id), u: now })); // u = new for the helper too
-    if (rows.length) { await chrome.storage.local.set({ [k]: list.concat(rows).sort((a, b) => a.t - b.t).slice(days ? -5000 : -20000) }); loggedAt = now; }
+    if (rows.length) { await chrome.storage.local.set({ [k]: L.trimLog(list.concat(rows).sort((a, b) => a.t - b.t), days ? 5000 : 20000) }); loggedAt = now; }
     await chrome.storage.local.set({ filledIn: now });
 }
 const fillSoon = () => { line = line.then(async () => { const me = await get("me"); if (me) await fillIn(String(me.id)); }).catch(() => { }); return line; };
-chrome.storage.onChanged.addListener((ch, area) => { if (area !== "local") return; const ev = c => !!c && ((c.newValue || {}).activityEveryone === true || (c.newValue || {}).everyone === true) !== ((c.oldValue || {}).activityEveryone === true || (c.oldValue || {}).everyone === true); if (ev(ch.ui) || ev(ch.helper)) fillSoon(); });
 async function remember(me, entries) {
     if (!entries || !entries.length || !(await logOn())) return;
-    // Only your bell people are written down, unless "Everyone" is picked (in the Activity log here or in the helper)
-    const everyone = await logsEveryone(), bells = new Set(((await get(`alerts:${me}`)) || []).map(String));
-    entries = entries.filter(e => everyone || bells.has(String(e.id))); if (!entries.length) return;
     const days = await keepDays(), k = `activity:${me}`, watch = new Set((await get(`alerts:${me}`)) || []), cut = days ? Date.now() - days * 86_400_000 : 0;
     const old = (await get(k)) || [], next = L.addActivity(old, entries.map(e => ({ ...e, bell: watch.has(e.id) }))), stays = new Set(next);
     const gone = old.filter(e => !stays.has(e)).map(e => ({ id: e.id, t: e.t })); // taken back (they never really left): the helper's list drops them too
     if (gone.length) await chrome.storage.local.set({ [`undo:${me}`]: ((await get(`undo:${me}`)) || []).concat(gone).slice(-200) });
-    const list = next.filter(e => e.t >= cut).slice(days ? -5000 : -20000);
+    const list = L.trimLog(next.filter(e => e.t >= cut), days ? 5000 : 20000);
     await chrome.storage.local.set({ [k]: list }); loggedAt = Date.now();
 }
 // When Brave starts, first take in what the helper saw while Brave was closed (even if the helper is closed now),
 // THEN track: otherwise Roblarx's own first check would make everyone look like they "just" joined and lose exact times
 let handedOver = null;
+// "Games only" used to hide lines in the log. Now it stops the "is online" notifications: whoever had it on keeps it on
+const gamesOnlyMoved = (async () => {
+    const ui = await get("ui"); if (!ui || ui.activityGamesOnly === undefined) return;
+    if (ui.activityGamesOnly === true) { const s = (await get("settings")) || {}; await chrome.storage.local.set({ settings: { ...s, alerts: { ...s.alerts, online: false } } }); }
+    const { activityGamesOnly, ...rest } = (await get("ui")) || {}; await chrome.storage.local.set({ ui: rest });
+})().catch(() => { });
 const firstHandOver = () => handedOver || (handedOver = Promise.race([helperSync(true).catch(() => { }), new Promise(r => setTimeout(r, 4000))]));
 // Names for the sub-places people are in (one small public lookup per game, then remembered for a week)
 async function nameSubPlaces(presence) {
@@ -128,7 +187,7 @@ async function nameSubPlaces(presence) {
 }
 function note(me, presence) {
     line = line.then(async () => {
-        await firstHandOver();
+        await gamesOnlyMoved; await firstHandOver();
         await nameSubPlaces(presence).catch(() => { });
         const key = `play:${me}`;
         const days = (await keepDays()) || 36500; // 0 = forever
@@ -213,7 +272,7 @@ async function viaHelper(id, title, sub, small) { // true = the helper showed it
 }
 async function desktop(n, a, f, own = true) { // compact: their picture, "Ari joined Tycoon Life", @username + time
     const game = n.kind === "game", icon = (await picture(a.head)) || "icons/icon128.png";
-    const at = new Date(a.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+    const at = L.clockText(a.at);
     if (await viaHelper(n.id, a.text || L.alertText(n, a.name, a.withName), L.subText(a), `${f.name ? `@${f.name} · ` : ""}${at}`) || !own) return;
     chrome.notifications.create(`roblarx:${n.id}:${a.at}`, {
         type: "basic", iconUrl: icon, priority: 0,
@@ -244,13 +303,13 @@ async function helperSync(inLine, again) { // inLine = called from the play-time
     const now = Object.fromEntries(Object.entries(play).filter(([, r]) => r && r.v).map(([id, r]) => [id, `${code[r.v] ?? 0}|${r.v === "game" ? r.k || "" : ""}|${r.v === "game" ? r.g || "" : ""}`]));
     const subs = Object.fromEntries(Object.entries(play).filter(([, r]) => r && r.v === "game" && r.pp).map(([id, r]) => [id, r.sub || (L.isAfk(r.n) ? "AFK" : "")])); // which place of the game they're in ("" = the main one)
     const afk = Object.fromEntries(L.afkNow(play, Object.keys(play), Date.now()).map(a => [a.id, [a.t, a.exact ? 1 : 0, a.game]])); // since when they're AFK, for the helper's AFKers
-    const config = { now, subs, afk, clocks: L.clocks(play), everyone: ((await get("ui")) || {}).activityEveryone === true, keepDays: await keepDays(), me: String(me.id), friends: cache.list.map(f => String(f.id)), names: Object.fromEntries(cache.list.map(f => [String(f.id), f.displayName || f.name || ""])), picked,
+    const config = { now, subs, afk, clocks: L.clocks(play), everyone: true, keepDays: await keepDays(), me: String(me.id), friends: cache.list.map(f => String(f.id)), names: Object.fromEntries(cache.list.map(f => [String(f.id), f.displayName || f.name || ""])), picked,
         game: al.game !== false, online: al.online !== false, subplaces: al.subplaces === true, notify: al.enabled !== false && al.windows !== false, at: Date.now() };
     // What Roblarx saw since last time goes along, so the helper's Activity list has no gaps while the browser is open
-    const startedAt = Date.now(), sentKey = `helperSent:${me.id}`, sent = (await get(sentKey)) || 0, fresh = (!(await logOn()) || (loggedAt && loggedAt < sentAt) ? [] : (await get(`activity:${me.id}`)) || []).filter(e => (e.u || e.t) > sent).slice(0, 2000);
+    const startedAt = Date.now(), sentKey = `helperSent:${me.id}`, sent = (await get(sentKey)) || 0, fresh = (!(await logOn()) || (loggedAt && loggedAt < sentAt) ? [] : (await get(`activity:${me.id}`)) || []).filter(e => (e.u || e.t) > sent - (sentAt ? 600_000 : 86_400_000)).slice(-4000); // a bit further back every time (a day after a start): what got lost on the way still arrives, the helper skips what it has
     const undoKey = `undo:${me.id}`, undo = (await get(undoKey)) || [];
     const nameOf = id => config.names[id] || "Someone";
-    const activity = fresh.map(e => ({ t: e.t, id: e.id, name: nameOf(e.id), what: L.activityText(e, "", e.with ? nameOf(e.with) : "").trim(), bell: !!e.bell, ...(e.wait ? { wait: e.wait } : {}), ...(L.subText(e) ? { sub: L.subText(e) } : {}), ...(e.kind === "game" ? { game: e.game || "a game", pl: String(e.pl || ""), k: String(e.k || ""), ...(e.with ? { with: nameOf(e.with) } : {}) } : {}) }));
+    const activity = fresh.map(e => ({ t: e.t, id: e.id, name: nameOf(e.id), what: L.activityText(e, "", e.with ? nameOf(e.with) : "").trim(), bell: !!e.bell, ...(e.rest ? { rest: true } : {}), ...(L.subText(e) ? { sub: L.subText(e) } : {}), ...(e.kind === "game" ? { game: e.game || "a game", pl: String(e.pl || ""), k: String(e.k || ""), ...(e.with ? { with: nameOf(e.with) } : {}) } : {}) }));
     let r;
     try { r = await chrome.runtime.sendNativeMessage("com.roblarx.helper", { type: "sync", acks: true, got: (await get("helperGot")) || null, config, activity, undo }); }
     catch { if (known.present) await chrome.storage.local.set({ helper: { present: false, at: Date.now() } }); return; }
@@ -258,6 +317,7 @@ async function helperSync(inLine, again) { // inLine = called from the play-time
     if (!fresh.length || r.took) { if (!loggedAt) loggedAt = 1; sentAt = startedAt; }
     if (fresh.length && r.took) await chrome.storage.local.set({ [sentKey]: fresh.reduce((t, e) => Math.max(t, e.u || e.t), sent) });
     if (undo.length && r.took !== undefined) await chrome.storage.local.set({ [undoKey]: ((await get(undoKey)) || []).filter(u => !undo.some(x => x.id === u.id && x.t === u.t)) });
+    if (r.online >= 0) { const now = (await get("settings")) || {}, want = r.online === 1; if (((now.alerts || {}).online !== false) !== want) await chrome.storage.local.set({ settings: { ...now, alerts: { ...now.alerts, online: want } } }); } // "Games only" was changed in the launcher
     if (r.subplaces >= 0) { const now = (await get("settings")) || {}, want = r.subplaces === 1; if (((now.alerts || {}).subplaces === true) !== want) await chrome.storage.local.set({ settings: { ...now, alerts: { ...now.alerts, subplaces: want } } }); } // "Sub-place notifications" was changed in the launcher
     if (r.keepDays >= 0) { const now = (await get("settings")) || {}; if (((now.general || {}).keepDays ?? 3) !== r.keepDays) await chrome.storage.local.set({ settings: { ...now, general: { ...now.general, keepDays: r.keepDays } } }); } // "Delete stats after" was changed in the launcher
     // One after the other with Roblarx's own checks, so neither ever overwrites what the other just found
@@ -290,11 +350,17 @@ async function watch() {
         if (Date.now() < session) return; // Roblox asked for a break
         const me = await get("me");
         const list = me && ((await get(`friends:${me.id}`)) || {}).list;
-        if (!list || !list.length) return health(false, "Open Roblox once");
+        if (!me?.id) return health(false, "Open Roblox once");
         // Signed out (or another account)? Roblox would hide the games, so don't write down wrong things
         const who = await Net.request("https://users.roblox.com/v1/users/authenticated").catch(e => { if (/^401/.test(e.message)) return null; throw e; });
         if (!who || String(who.id) !== String(me.id)) return health(false, "Not signed in");
-        const now = await Net.presence(list.map(f => f.id));
+        // Save the signed-in player's observation before any later friend batch can fail.
+        const ids=[me.id,...(list||[]).map(f=>f.id)];
+        const now=await Net.presence(ids.slice(0,50));
+        await personalUpdate(String(me.id),now[me.id]||null);
+        delete now[me.id];
+        if(ids.length>50)Object.assign(now,await Net.presence(ids.slice(50)));
+        if(!list?.length)return health(true,"");
         await note(me.id, now);
         await chrome.storage.local.set({ [`status:${me.id}`]: { at: Date.now(), map: L.notOffline(now) } });
         await health(true, "");
@@ -345,6 +411,16 @@ chrome.runtime.onMessage.addListener((m, from, answer) => {
     })().catch(e => answer({ ok: false, why: `Couldn't reach Roblox (${e.message})` }));
     return true;
 });
+// Right after a Join: is Roblox on this PC? Only the helper can tell (true / false); null = nobody knows
+chrome.runtime.onMessage.addListener((m, from, answer) => {
+    if (from.id !== chrome.runtime.id || !m || m.type !== "hasRoblox") return;
+    (async () => {
+        if (!((await get("helper")) || {}).present || !chrome.runtime.sendNativeMessage) return answer({ roblox: null });
+        const r = await chrome.runtime.sendNativeMessage("com.roblarx.helper", { type: "prefs", roblox: true }); // "prefs": older helpers answer that without doing anything
+        answer({ roblox: typeof r?.roblox === "boolean" ? r.roblox : null });
+    })().catch(() => answer({ roblox: null }));
+    return true;
+});
 // A Roblox page just opened or was refreshed: is a newer Roblarx in the folder? Then switch over now (the page reloads once)
 chrome.runtime.onMessage.addListener((m, from, answer) => {
     if (from.id !== chrome.runtime.id || !m || m.type !== "update?") return;
@@ -358,4 +434,56 @@ chrome.runtime.onMessage.addListener((m, from) => {
     if (from.id !== chrome.runtime.id || !m || !/^\d+$/.test(m.me || "")) return;
     if (m.type === "presence") note(m.me, m.presence); else if (m.type === "clue") clue(m);
     else if (m.type === "here") { chrome.storage.session.set({ here: Date.now() }); if (m.opened) catchUp(m.me); }
+});
+
+// Serialize observations from the worker and Home so two tabs cannot count the same interval twice.
+let personalQueue = Promise.resolve();
+function personalUpdate(id,p,baseline,when){
+    const seen=Date.now(), key="personal:"+id;
+    const write=async()=>{
+        let state=await get(key)||{};
+        const snapshot=baseline||globalThis.RoblarxPersonalImport;
+        if(snapshot&&!state.imported){
+            const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(id));
+            const tag=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+            if(tag===snapshot.account)state=RoblarxPlaytime.seed(state,snapshot);
+        }
+        if(p!==undefined)state=RoblarxPlaytime.sample(state,p,RoblarxPlaytime.moment(state,when,seen));
+        await chrome.storage.local.set({[key]:state});
+    };
+    personalQueue=personalQueue.catch(()=>{}).then(write);
+    return personalQueue;
+}
+chrome.runtime.onMessage.addListener((m,from,answer)=>{
+    if(m?.type==="playtimeObservation" && from.id===chrome.runtime.id && from.frameId===0){
+        (async()=>{
+            const me=await get("me"),p=m.presence;
+            if(!me?.id||String(p?.userId)!==String(me.id)||(await get("settings"))?.friendPins?.background===false)return false;
+            await personalUpdate(String(me.id),p,undefined,m.at);
+            return true;
+        })().then(answer,()=>answer(false));
+        return true;
+    }
+    if(m?.type==="restorePlaytime" && from.id===chrome.runtime.id && from.url===chrome.runtime.getURL("popup/popup.html")){
+        (async()=>{
+            const id=String((await get("me"))?.id);
+            if(!/^\d+$/.test(id)||!Array.isArray(m.snapshot?.games)||!m.snapshot.games.length)throw Error();
+            const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(id));
+            if(Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("")!==m.snapshot.account)throw Error();
+            const expected=RoblarxPlaytime.seed({},m.snapshot).games;
+            if(Object.keys(expected).length!==m.snapshot.games.length)throw Error();
+            await personalUpdate(id,undefined,m.snapshot);
+            const stored=await get("personal:"+id);
+            if(!Object.entries(expected).every(([key,g])=>stored?.games?.[key]?.hours>=g.hours))throw Error();
+            answer({count:Object.keys(expected).length});
+        })().catch(()=>answer({count:0}));
+        return true;
+    }
+    if(m?.type!=="playtimeInit"||from.id!==chrome.runtime.id||from.frameId!==0||!/^\d+$/.test(m.me))return;
+        (async()=>{
+        const saved=await get("personal:"+m.me);
+        if(globalThis.RoblarxPersonalImport&&!saved?.imported)await personalUpdate(m.me);
+        answer(true);
+    })().catch(()=>answer(false));
+    return true;
 });

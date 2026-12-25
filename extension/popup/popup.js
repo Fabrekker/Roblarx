@@ -76,6 +76,12 @@
     const moved = e => e.screenX !== mouseX || e.screenY !== mouseY; // a real move, not the page moving under the mouse
     addEventListener("pointermove", e => { mouseX = e.screenX; mouseY = e.screenY; }); // (last in line, after everyone compared)
     document.addEventListener("click", () => { if (openInfo) openInfo(); });
+    // A short message on hover, for something that does its own thing on a click
+    function hoverTip(node, text) {
+        const tip = el("div", { class: "tip is-small", role: "tooltip", text }); let wait = 0; const hide = () => { clearTimeout(wait); tip.remove(); };
+        node.addEventListener("pointerenter", e => { if (moved(e)) { clearTimeout(wait); wait = setTimeout(() => { if (openInfo) openInfo(); popOut(tip, node); }, 200); } });
+        node.addEventListener("pointerleave", hide); node.addEventListener("click", hide);
+    }
     function popOut(tip, b) {
         for (const old of document.querySelectorAll("body > .tip")) if (old !== tip) old.remove();
         if (!tip) return;
@@ -94,15 +100,25 @@
     const toolOf = id => S.tools.find(t => t.id === id);
     const isOn = t => (!t.toggle || settings[t.group][t.toggle]) && (!t.needs || isOn(toolOf(t.needs)));
     let asking = false; // Brave is being asked for a permission right now
+    // Texts like "5 min ago" keep counting while the popup is open. read() gives [text, state]
+    let living = [];
+    const live = (node, read) => { living.push({ node, read, seen: false }); return node; };
+    setInterval(async () => {
+        living = living.filter(x => !x.seen || x.node.isConnected);
+        for (const x of living) { x.seen = x.seen || x.node.isConnected; const [text, state] = await x.read(); if (x.node.textContent !== text) x.node.textContent = text; if (state && x.node.className !== `state is-${state}`) x.node.className = `state is-${state}`; }
+    }, 5000);
     // The helper's row: no switch here (it's turned on in the Roblarx app, where you paste your login), just how it's doing
     async function helperRow(t) {
-        const h = (await store.get("helper")) || {}, ago = x => { const m = Math.round((Date.now() - x) / 60_000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
-        const state = !h.present ? ["Not set up", "off"] : !h.loggedIn ? ["Needs your cookie (Roblarx app)", "warn"] : h.paused ? ["Paused (from the tray)", "off"] : ["On" + (h.lastCheck ? ` · checked ${ago(h.lastCheck)}` : " · standing by while the browser is open"), "on"];
+        const look = async () => {
+            const h = (await store.get("helper")) || {}, ago = x => { const m = Math.round((Date.now() - x) / 60_000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
+            return !h.present ? ["Not set up", "off"] : !h.loggedIn ? ["Needs your cookie (Roblarx app)", "warn"] : h.paused ? ["Paused (from the tray)", "off"] : ["On" + (h.lastCheck ? ` · checked ${ago(h.lastCheck)}` : " · standing by while the browser is open"), "on"];
+        };
+        const state = await look();
         const mini = el("button", { class: "info mini", type: "button", "aria-label": "What this does" });
         return el("div", { class: "tool helper" },
             el("div", { class: "name" }, t.label, el("small", { text: t.hint }), el("small", { class: "warnline" }, "Needs your Roblox cookie: 100% encrypted, open source. Tap the ", mini, " first.")),
             t.info ? infoButton(t.info, mini) : null,
-            el("span", { class: `state is-${state[1]}`, text: state[0] }));
+            live(el("span", { class: `state is-${state[1]}`, text: state[0] }), look));
     }
     function toolRow(t, redraw) {
         const box = t.toggle ? toggle(t.group, t.toggle, t.label, t.permission ? null : redraw) : null; // no redraw mid-question for these
@@ -234,13 +250,14 @@
         const me = await store.get("me"), id = me && me.id;
         const all = (id && (await store.get(`activity:${id}`))) || [], cache = (id && (await store.get(`friends:${id}`))) || { list: [] };
         const names = new Map(cache.list.map(f => [String(f.id), f.displayName || f.name || "Someone"]));
-        const ui2 = (await store.get("ui")) || {}; let everyone = ui2.activityEveryone === true, gamesOnly = ui2.activityGamesOnly === true;
-        const saveUi = () => store.set("ui", { ...ui2, tab, activityEveryone: everyone, activityGamesOnly: gamesOnly });
+        const ui2 = (await store.get("ui")) || {}; let everyone = ui2.activityEveryone === true;
+        if (ui2.activityGamesOnly !== undefined) { if (ui2.activityGamesOnly === true) { settings.alerts.online = false; save(); } delete ui2.activityGamesOnly; store.set("ui", { ...ui2, tab }); } // it used to hide lines here
+        const saveUi = () => store.set("ui", { ...ui2, tab, activityEveryone: everyone });
         const belled = new Set(((id && (await store.get(`alerts:${id}`))) || []).map(String));
         // The log can hold thousands of entries. To stay fast: everything that needs the whole log is worked out once, only the
         // rows you can see (and a bit more as you scroll) are made, and there's one hover card that's filled when it opens.
         let sorted = [], nextAt = new Map();
-        const take = rows => { sorted = L.withoutAfk(rows).slice().sort((a, b) => b.t - a.t); nextAt = new Map(); const later = {}; for (const e of sorted) { nextAt.set(e, later[e.id] || 0); later[e.id] = e.t; } }; // when each entry's person did their next thing
+        const take = rows => { sorted = L.logLines(rows).slice().sort((a, b) => b.t - a.t); nextAt = new Map(); const later = {}; for (const e of sorted) { nextAt.set(e, later[e.id] || 0); later[e.id] = e.t; } }; // when each entry's person did their next thing
         take(all);
         let playing = (id && (await store.get(`play:${id}`))) || {};
         // AFKers: a tab under the log with who's AFK right now and a clock that runs. Follows Bell / Everyone. Opens and closes (remembered), Hide on the tab = not there
@@ -249,10 +266,11 @@
         tracker.addEventListener("toggle", () => { const open = tracker.open; if ((ui2.afkOpen !== false) !== open) { ui2.afkOpen = open; saveUi(); } size(); });
         const size = () => { const shows = settings.general.afkers !== false; tracker.hidden = !shows; afkBack.hidden = shows; list.classList.toggle("has-tab", shows && !tracker.open); list.classList.toggle("is-shorter", shows && tracker.open); };
         const drawAfk = () => { const now = Date.now(), who = L.afkNow(playing, everyone ? [...names.keys()] : [...belled], now); size(); afkCount.textContent = String(who.length); afkCount.classList.toggle("is-some", who.length > 0); afkList.replaceChildren(...(who.length ? [] : [el("div", { class: "afkrow" }, el("span", { text: "Nobody's AFK right now" }))]), ...who.map(a => el("div", { class: "afkrow is-who" }, el("b", { text: names.get(a.id) || "Someone" }), el("div", { class: "afkwhere", title: [a.game, a.sub].filter(Boolean).join(" · ") }, el("span", { text: a.game }), a.sub ? el("em", { text: a.sub }) : null), el("time", { "data-t": a.t, "data-exact": a.exact ? "1" : "", title: a.exact ? "AFK since " + clock.format(new Date(a.t)) : "AFK for at least this long", text: L.ticking(now - a.t, a.exact) })))); };
-        const beat = setInterval(() => { if (!list.isConnected && started) return clearInterval(beat); started = started || list.isConnected; for (const t of afkList.querySelectorAll("time")) t.textContent = L.ticking(Date.now() - t.dataset.t, t.dataset.exact); }, 1000); let started = false;
+        const beat = setInterval(() => { if (!list.isConnected && started) return clearInterval(beat); started = started || list.isConnected; for (const t of afkList.querySelectorAll("time")) t.textContent = L.ticking(Date.now() - t.dataset.t, t.dataset.exact); for (const h of list.querySelectorAll(".actday")) { const text = dayName(new Date(+h.dataset.t)); if (h.textContent !== text) h.textContent = text; } }, 1000); let started = false;
         const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }), weekday = new Intl.DateTimeFormat("en-US", { weekday: "long" }), monthDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
         const list = el("div", { class: "actlist" }), tip = el("div", { class: "acttip", role: "tooltip", hidden: true }), STEP = 60;
         let items = [], made = 0, day = "", open = null, over = new WeakMap();
+        const dayName = d => { const gap = L.dayGap(d.getTime(), Date.now()); return `${gap <= 0 ? "Today" : gap === 1 ? "Yesterday" : weekday.format(d)}, ${monthDay.format(d)}`; }; // changes by itself at 12 AM
         const row = e => {
             const d = new Date(e.t), name = names.get(e.id) || "Someone", withName = e.with ? names.get(e.with) || "" : "", text = L.activityText(e, name, withName), time = clock.format(d), sub = L.subText(e);
             let words = [text.slice(name.length)];
@@ -264,10 +282,10 @@
             return el("div", { class: "actrow" }, el("span", { class: "acttime", text: time }), el("span", {}, el("b", { text: name }), ...words, sub ? el("small", { class: "actsubplace", text: sub }) : null), e.bell ? el("span", { class: "actbell", "aria-label": "notified", text: "🔔" }) : null);
         };
         const more = () => {
-            const today = new Date().toDateString(), yesterday = new Date(Date.now() - 86_400_000).toDateString(), rows = [];
+            const rows = [];
             for (const e of items.slice(made, made += STEP)) {
                 const d = new Date(e.t), key = d.toDateString();
-                if (key !== day) { day = key; rows.push(el("div", { class: "actday", text: `${key === today ? "Today" : key === yesterday ? "Yesterday" : weekday.format(d)}, ${monthDay.format(d)}` })); }
+                if (key !== day) { day = key; rows.push(el("div", { class: "actday", "data-t": e.t, text: dayName(d) })); }
                 rows.push(row(e));
             }
             list.append(...rows);
@@ -275,11 +293,11 @@
         const fill = () => {
             const days = settings.general.keepDays ?? 3, from = days > 0 ? Date.now() - days * 86_400_000 : 0; // 0 = indefinite
             drawAfk(); shut(); made = 0; day = ""; over = new WeakMap(); list.scrollTop = 0; list.replaceChildren();
-            items = sorted.filter(e => e.t >= from && (everyone || belled.has(String(e.id))) && (!gamesOnly || e.kind === "game")); // newest first; your bell people unless "Everyone"
+            items = sorted.filter(e => e.t >= from && (everyone || belled.has(String(e.id)))); // newest first; your bell people unless "Everyone"
             list.classList.toggle("is-empty", !items.length);
             if (!items.length) {
                 const bell = everyone || belled.size; // only a line that helps: the log itself is for activity
-                return list.append(el("b", { text: !bell ? "Nobody has the bell yet" : gamesOnly ? "No games yet" : "No activity yet" }), bell ? "" : el("span", { text: "Put the bell on a friend, or pick Everyone" }));
+                return list.append(el("b", { text: !bell ? "Nobody has the bell yet" : "No activity yet" }), bell ? "" : el("span", { text: "Put the bell on a friend, or pick Everyone" }));
             }
             more();
         };
@@ -310,7 +328,7 @@
         list.addEventListener("scroll", () => { shut(); if (made < items.length && list.scrollTop + list.clientHeight > list.scrollHeight - 300) more(); }, { passive: true });
         // "Delete stats after N days", the same setting as in the helper
         const note = el("small", { text: "0 = indefinite" });
-        const keep = el("label", { class: "actdays" }, "Delete stats after", el("span", { class: "numbox" }, el("input", { type: "number", min: 0, max: 3650, value: settings.general.keepDays ?? 3, "aria-label": "Delete stats after this many days (0 = indefinite)", onchange: async e => {
+        const keep = el("label", { class: "actdays" }, "Delete stats after", el("span", { class: "numbox" }, el("input", { type: "number", min: 0, max: 3650, value: settings.general.keepDays ?? 3, "aria-label": "Delete stats after this many days / 0 = indefinite", onchange: async e => {
             const days = Math.max(0, Math.min(3650, Math.round(Number(e.target.value) || 0))); e.target.value = days; settings.general.keepDays = days; save(); fill(); saidSaved(note, savedDays(days));
             if (id && days) { const cut = Date.now() - days * 86_400_000, now = (await store.get(`activity:${id}`)) || []; if (now.some(x => x.t < cut)) await store.set(`activity:${id}`, now.filter(x => x.t >= cut)); }
         } }), el("span", { text: "days" })), note);
@@ -319,12 +337,12 @@
             const b = el("button", { type: "button", class: all2 === everyone ? "on" : "", text: label, onclick: () => { everyone = all2; saveUi(); who.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); fill(); } });
             return b;
         }));
-        const whoInfo = infoButton(["Starts after you switch, not instantly."], null, null, true); // the small i left of Bell
-        // "Games only": just people joining games (no online / offline / left)
-        const games = el("label", { class: "actgames" }, el("input", { type: "checkbox", checked: gamesOnly, onchange: e => { gamesOnly = e.target.checked; saveUi(); fill(); } }), "Games only");
+        // "Games only": no notification for someone who is just online. The log shows everything
+        const games = el("label", { class: "actgames" }, el("input", { type: "checkbox", checked: settings.alerts.online === false, onchange: e => { settings.alerts.online = !e.target.checked; save(); } }), "Games only"); // the same as "Comes online" off in Settings > Notifications
+        hoverTip(games, "No notification when a friend is just online. The log still shows it.");
         fill();
         chrome.storage.onChanged.addListener((ch, area) => { if (area !== "local" || !list.isConnected) return; const pl = ch[`play:${id}`]; if (pl) { playing = pl.newValue || {}; drawAfk(); } const c = ch[`activity:${id}`]; if (!c) return; const at = list.scrollTop; take(c.newValue || []); if (at < 40) fill(); }); // new entries show up while you look
-        return [el("div", { class: "acthead" }, whoInfo, who, games), card(list), tracker, afkBack, keep, tip];
+        return [el("div", { class: "acthead" }, who, games), card(list), tracker, afkBack, keep, tip];
     }
 
     function lookPart() {
@@ -345,8 +363,8 @@
         if (g.theme === "custom") mine.append(...customPart());
         return [
             card(...circlesPart()),
-            card(el("h2", { class: "lab" }, "Theme", el("small", { text: "Auto = Roblox as it is" })), grid, mine,
-            el("p", { class: "say small", text: "Coloring the whole Roblox site: Website tab." })),
+            card(el("h2", { class: "lab" }, "Theme", el("small", { text: "Auto = Roblox as it is" })), grid, mine),
+            card(...S.tools.filter(t => t.tab === "look").map(t => toolRow(t))),
         ];
     }
 
@@ -453,7 +471,7 @@
         } });
         const testRow = card(el("div", { class: "set" }, el("label", { class: "name" }, "Test it", el("small", { text: "Shows a sample notification" })), testBtn), said);
         // Who shows the Windows notifications: your browser (normal), or always the helper. The same switch as in the helper menu
-        const h = (await store.get("helper")) || {}, hint = el("small", { text: "Off = your browser sends them while it's open. On = always the helper" });
+        const h = (await store.get("helper")) || {}, hint = el("small", { text: "Off = your browser sends them while it's open / On = always the helper" });
         const box = el("input", { type: "checkbox", class: "switch", checked: !!(h.present && h.notifies), disabled: !h.present, "aria-label": "Let the helper send Windows notifications", onchange: async () => {
             const want = box.checked, r = await chrome.runtime.sendNativeMessage("com.roblarx.helper", { type: "prefs", overrideBrowser: want }).catch(() => null);
             if (!r || typeof r.notifies !== "boolean") { box.checked = !want; saidSaved(hint, "Couldn't reach the helper. Update it, or open Roblarx once"); return; }
@@ -495,7 +513,7 @@
 
     // ---------- Data: back up / restore + stats ----------
     async function dataPart() {
-        const s = (await store.get("stats")) || {};
+        const stats = async () => (await store.get("stats")) || {}, watch = async () => (await store.get("watch")) || {};
         const ago = t => { if (!t) return "Never"; const sec = Math.round((Date.now() - t) / 1000); return sec < 60 ? `${sec} s ago` : sec < 3600 ? `${Math.round(sec / 60)} min ago` : `${Math.round(sec / 3600)} h ago`; };
         const line = el("p", { class: "note", role: "status" });
         const note = t => { line.textContent = t; };
@@ -510,6 +528,13 @@
         file.addEventListener("change", async () => {
             try {
                 const j = JSON.parse(await file.files[0].text());
+                if (j.app === "Roblarx" && j.playtimeSnapshot) {
+                    const result=await chrome.runtime.sendMessage({type:"restorePlaytime",snapshot:j.playtimeSnapshot});
+                    if(!result?.count)throw Error("Check the signed-in account and playtime file.");
+                    note("Verified All Time totals for "+result.count+" games.");
+                    file.value = "";
+                    return;
+                }
                 if (j.app !== "Roblarx" || !j.data || typeof j.data !== "object") throw new Error("that's not a Roblarx backup");
                 await chrome.storage.local.set(j.data);
                 note("Restored. Reopen this popup and refresh Roblox.");
@@ -517,10 +542,11 @@
             file.value = "";
         });
         const stat = (k, v) => el("div", { class: "set" }, el("span", { class: "name", text: k }), el("span", { class: "val", text: v }));
+        const liveStat = async (k, read) => { const row = stat(k, (await read())[0]); live(row.lastChild, read); return row; };
         return [
             card(el("p", { class: "say", text: "Your order and settings stay through every update. A second copy comes back by itself if Roblarx is ever removed and added again." }), secondCopyBox(),
             el("div", { class: "two" }, backup, restore, file), line),
-            card(stat("Live updates", String(s.live || 0)), stat("Backup checks", String(s.backup || 0)), stat("Last update", ago(s.last)), stat("In the background", ((await store.get("watch")) || {}).ok === false ? (await store.get("watch")).text : ago(((await store.get("watch")) || {}).at)), stat("Version", chrome.runtime.getManifest().version)),
+            card(await liveStat("Live updates", async () => [String((await stats()).live || 0)]), await liveStat("Backup checks", async () => [String((await stats()).backup || 0)]), await liveStat("Last update", async () => [ago((await stats()).last)]), await liveStat("In the background", async () => { const w = await watch(); return [w.ok === false ? w.text || "" : ago(w.at)]; }), stat("Version", chrome.runtime.getManifest().version)),
         ];
     }
 

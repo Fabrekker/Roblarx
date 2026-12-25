@@ -4,12 +4,14 @@
 //   "Sponsored" (hidden unless "Keep sponsored games" is on)
 // It only hides things on your screen: nothing is sent anywhere, Roblox's own code and data are left alone. The tiles
 // around a hidden one move up to fill the spot, like it was never there.
+// Runs before the page draws anything, on its own (not with the other features, which start once the page has loaded): an ad
+// is hidden in the same moment Roblox adds it, so it never shows for even one frame.
 (function () {
-    const R = globalThis.Roblarx;
+    let settings = null; // null = not known yet: ads are hidden, like the default
     const MARK = "data-roblarx-ad";
     const LABEL = /^(sponsored|ad)$/i;
     const gameIds = n => new Set([...n.querySelectorAll('a[href*="/games/"]')].map(a => (a.getAttribute("href").match(/\/games\/(\d+)/) || [])[1]).filter(Boolean));
-    const ours = n => R.isOurs(n);
+    const ours = n => !!globalThis.Roblarx?.isOurs?.(n);
     const mark = (n, kind) => { if (n && n !== document.body && n !== document.documentElement && !n.hasAttribute(MARK)) n.setAttribute(MARK, kind); };
     const leaves = root => [root, ...root.querySelectorAll("*")].filter(n => !n.children.length);
     const within = (root, sel) => [...(root.matches && root.matches(sel) ? [root] : []), ...root.querySelectorAll(sel)]; // the new piece itself too
@@ -70,38 +72,45 @@
         if (!root || root.nodeType !== 1 || ours(root)) return;
         adTiles(root); labels(root); banner(root); menuPromo(root);
         if (root !== document.body && root.closest("nav")) menuPromo(root.closest("nav"));
-        if (!(R.settings.all.general || {}).keepSponsored) tidy();
+        
     }
 
-    function start() {
-        const cfg = () => R.settings.all.general || {};
-        const style = R.el("style", { "data-roblarx-noads": true });
-        // Page rules first: they hide ads the moment Roblox adds them, however and whenever that happens (no flicker).
-        // The marks below are the backup for ads these rules can't describe (like a "Sponsored" word on some new kind of tile).
-        const css = () => `[${MARK}="big"], [id$="-Abp"], [id*="-Abp-"],
-            html[data-roblarx-home] .sdui-feed-item-container:has([class*="heroUnitContainer"]),
-            html[data-roblarx-home] #HomeContainer [class*="heroUnitContainer"],
-            nav li:has(> a[href*="/games/"] > img):not(:has(span, p, [class*="text"])) { display: none !important; }`
-            + (cfg().keepSponsored ? "" : ` [${MARK}="game"], [${MARK}="tidy"], li.list-item:has(.sponsored-ad-label), li.list-item:has(a[href*="isAd=true"]), li.grid-tile:has(a[href*="isAd=true"]) { display: none !important; }`);
-        let timer = 0, live = false, fresh = new Set();
-        const watcher = new MutationObserver(records => {
-            for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1) fresh.add(n); else if (n.parentElement) fresh.add(n.parentElement);
-            clearTimeout(timer); timer = setTimeout(() => { const list = [...fresh].filter(n => n.isConnected); fresh = new Set(); list.forEach(scan); }, 150);
-        });
-        const apply = () => {
-            const on = cfg().noAds !== false;
-            document.documentElement.toggleAttribute("data-roblarx-home", isHome());
-            const rules = css(); if (style.textContent !== rules) style.textContent = rules; // the same rules again would restyle the whole page
-            if (on && !live) { live = true; document.documentElement.append(style); for (const s of document.querySelectorAll("style[data-roblarx-noads]")) if (s !== style) s.remove(); /* from before an update */ scan(document.body); watcher.observe(document.body, { childList: true, subtree: true }); }
-            else if (!on && live) { live = false; watcher.disconnect(); style.remove(); document.querySelectorAll(`[${MARK}]`).forEach(n => n.removeAttribute(MARK)); }
-        };
-        apply();
-        const again = [800, 2000, 4500, 9000].map(ms => setTimeout(() => live && scan(document.body), ms)); // late pieces, sized late
-        let sized = 0; const resized = () => { clearTimeout(sized); sized = setTimeout(() => live && !cfg().keepSponsored && tidy(), 200); };
-        addEventListener("resize", resized);
-        R.store.watch(ch => { if (ch.settings) R.settings.load().then(apply); });
-        return () => { watcher.disconnect(); clearTimeout(timer); again.forEach(clearTimeout); removeEventListener("resize", resized); live = false; if (R.leaving) return; /* an update takes over: ads stay hidden meanwhile */ style.remove(); document.documentElement.removeAttribute("data-roblarx-home"); };
-    }
-
-    R.feature({ id: "noAds", matches: () => true, start });
+    const cfg = () => settings?.general || {}, html = document.documentElement;
+    const style = document.createElement("style"); style.setAttribute("data-roblarx-noads", "");
+    // Page rules first: they hide ads the moment Roblox adds them, however and whenever that happens (no flicker).
+    // The marks are for ads these rules can't describe (like a "Sponsored" word on some new kind of tile).
+    const css = () => `[${MARK}="big"], [id$="-Abp"], [id*="-Abp-"],
+        html[data-roblarx-home] .sdui-feed-item-container:has([class*="heroUnitContainer"]),
+        html[data-roblarx-home] #HomeContainer [class*="heroUnitContainer"],
+        nav li:has(> a[href*="/games/"] > img):not(:has(span, p, [class*="text"])) { display: none !important; }`
+        + (cfg().keepSponsored ? "" : ` [${MARK}="game"], [${MARK}="tidy"], li.list-item:has(.sponsored-ad-label), li.list-item:has(a[href*="isAd=true"]), li.grid-tile:has(a[href*="isAd=true"]) { display: none !important; }`);
+    let live = false, timer = 0, frame = 0, later = new Set();
+    const tidySoon = () => { if (!frame && !cfg().keepSponsored) frame = requestAnimationFrame(() => { frame = 0; if (live) tidy(); }); }; // still before the next picture
+    const look = list => { list.forEach(scan); if (document.querySelector(`[${MARK}="game"]`)) tidySoon(); };
+    const watcher = new MutationObserver(records => {
+        const home = isHome(); if (html.hasAttribute("data-roblarx-home") !== home) html.toggleAttribute("data-roblarx-home", home);
+        const fresh = new Set();
+        for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1) fresh.add(n); else if (n.parentElement) fresh.add(n.parentElement);
+        const inside = n => { for (let p = n.parentElement; p; p = p.parentElement) if (fresh.has(p)) return true; return false; };
+        const tops = [...fresh].filter(n => n.isConnected && n !== html && n !== document.head && n.tagName !== "SCRIPT" && !ours(n) && !inside(n));
+        look(tops); // right now, before it's drawn
+        tops.forEach(n => later.add(n)); clearTimeout(timer); timer = setTimeout(() => { const list = [...later].filter(n => n.isConnected); later = new Set(); look(list); }, 150); // and once its pieces have their size
+    });
+    const choice = () => [cfg().noAds !== false, !!cfg().keepSponsored].join(); let applied = ""; // some other setting changed: no reason to look through the whole page again
+    const apply = () => {
+        applied = choice(); const on = cfg().noAds !== false, rules = css(); html.toggleAttribute("data-roblarx-home", isHome());
+        if (style.textContent !== rules) style.textContent = rules; // the same rules again would restyle the whole page
+        if (on && !live) { live = true; html.append(style); for (const s of document.querySelectorAll("style[data-roblarx-noads]")) if (s !== style) s.remove(); /* from before an update */ if (document.body) look([document.body]); watcher.observe(html, { childList: true, subtree: true }); }
+        else if (!on && live) { live = false; watcher.disconnect(); clearTimeout(timer); later.clear(); style.remove(); document.querySelectorAll(`[${MARK}]`).forEach(n => n.removeAttribute(MARK)); }
+        else if (live && document.body) look([document.body]); // "Keep sponsored games" was changed
+    };
+    try { settings = JSON.parse(localStorage.getItem("roblarx-copy") || "null").data.settings; } catch { /* first visit */ } // instant: the second copy
+    apply();
+    chrome.storage.local.get("settings").then(r => { settings = r.settings; apply(); });
+    const changed = (c, area) => { if (area !== "local" || !c.settings) return; settings = c.settings.newValue; if (applied !== choice()) apply(); }; chrome.storage.onChanged.addListener(changed);
+    let again = [], sized = 0; const lateLooks = () => { again = [800, 2000, 4500, 9000].map(ms => setTimeout(() => live && look([document.body]), ms)); }; // late pieces, sized late
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", lateLooks, { once: true }); else lateLooks();
+    const resized = () => { clearTimeout(sized); sized = setTimeout(() => live && !cfg().keepSponsored && tidy(), 200); }; addEventListener("resize", resized);
+    // A newer Roblarx takes over this tab: this one stops, ads stay hidden until the new one is there
+    document.addEventListener("roblarx:bye", () => { live = false; watcher.disconnect(); clearTimeout(timer); cancelAnimationFrame(frame); again.forEach(clearTimeout); document.removeEventListener("DOMContentLoaded", lateLooks); removeEventListener("resize", resized); try { chrome.storage.onChanged.removeListener(changed); } catch { /* already gone */ } }, { once: true });
 })();

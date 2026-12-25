@@ -75,18 +75,20 @@ static class Tray
         }
     }
     // ---------- Never more than one ----------
-    // Other running copies from this same folder, by what they were started for: "helper" (in the tray) or "window".
+    // Other running copies of this Roblarx (from its folder, or one opened somewhere else, like Downloads), by what they were started for: "helper" (in the tray) or "window".
     // The browser's own short link and a running update check are left alone.
     static List<Process> Others(string kind)
     {
-        var found = new List<Process>(); int me = Process.GetCurrentProcess().Id; string folder = Core.Folder.TrimEnd('\\') + "\\";
+        var found = new List<Process>(); int me = Process.GetCurrentProcess().Id; string folder = Core.Folder.TrimEnd('\\'), home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Roblarx");
         try
         {
             using (var ask = new System.Management.ManagementObjectSearcher("SELECT ProcessId, CommandLine, ExecutablePath FROM Win32_Process WHERE Name LIKE 'Roblarx%'"))
             using (var all = ask.Get()) foreach (System.Management.ManagementObject o in all) using (o)
             {
                 int id = Convert.ToInt32(o["ProcessId"]); string line = Convert.ToString(o["CommandLine"]), path = Convert.ToString(o["ExecutablePath"]);
-                if (id == me || !path.StartsWith(folder, StringComparison.OrdinalIgnoreCase) || line.Contains("chrome-extension://")) continue;
+                if (id == me || path == "" || line.Contains("chrome-extension://")) continue;
+                string sits = Path.GetDirectoryName(path); bool own = string.Equals(sits, folder, StringComparison.OrdinalIgnoreCase); // a copy somewhere else belongs to the Roblarx in your user folder, unless it has its own one next to it
+                if (!own && (line.Contains("--folder") || File.Exists(Path.Combine(sits, "extension", "manifest.json")) || !string.Equals(home, folder, StringComparison.OrdinalIgnoreCase))) continue;
                 bool helper = System.Text.RegularExpressions.Regex.IsMatch(line, @"--helper(-takeover)?(\s|""|$)"), window = !helper && (!System.Text.RegularExpressions.Regex.IsMatch(line, @"\s""?--") || line.Contains("--helper-setup") || line.Contains("--main-menu"));
                 if (kind == "helper" ? helper : window) try { found.Add(Process.GetProcessById(id)); } catch (ArgumentException) { }
             }
@@ -97,18 +99,28 @@ static class Tray
     // Started before the app on disk was put there = still the version from before the update
     static bool FromBefore(Process p) { try { return p.StartTime < File.GetLastWriteTime(App); } catch { return false; } }
     static void End(Process p) { try { if (p.MainWindowHandle != IntPtr.Zero && p.CloseMainWindow() && p.WaitForExit(1500)) return; p.Kill(); p.WaitForExit(3000); } catch { } }
-    // Opening Roblarx while its window is already open: that one comes to the front (one left over from before an update is
-    // closed instead). True = there was one, nothing more to open.
-    public static bool ShowOpenWindow()
+    // Opening Roblarx while it's open already: the new one takes its place in the same spot, then every older one closes.
+    // Settings, login, log and playtime are files that are written right away and in one go, so closing loses nothing.
+    static bool Older(Process p) { try { var me = Process.GetCurrentProcess(); return p.StartTime < me.StartTime || (p.StartTime == me.StartTime && p.Id < me.Id); } catch { return false; } } // opened twice at once: the last one stays, never none
+    static bool Installing() { Mutex m; if (!Mutex.TryOpenExisting(Core.BusyName, out m)) return false; using (m) { try { if (!m.WaitOne(0)) return true; } catch (AbandonedMutexException) { } m.ReleaseMutex(); return false; } }
+    // The one time an open window stays: it's putting an update in place right now. Then that one comes to the front.
+    public static bool ShowIfInstalling()
     {
-        foreach (var p in Others("window"))
-        {
-            if (FromBefore(p)) { End(p); continue; }
-            IntPtr w; try { w = p.MainWindowHandle; } catch { continue; } if (w == IntPtr.Zero) continue;
-            ShowWindow(w, 9); SetForegroundWindow(w); return true;
-        }
+        if (!Installing()) return false;
+        foreach (var p in Others("window")) { IntPtr w; try { w = p.MainWindowHandle; } catch { continue; } if (w == IntPtr.Zero) continue; ShowWindow(w, 9); SetForegroundWindow(w); return true; }
         return false;
     }
+    public static void TakeTheirSpot(IntPtr mine)
+    {
+        foreach (var p in Others("window").Where(Older)) { IntPtr w; Box at; try { w = p.MainWindowHandle; } catch { continue; } if (w == IntPtr.Zero || IsIconic(w) || !GetWindowRect(w, out at)) continue; SetWindowPos(mine, IntPtr.Zero, at.L, at.T, 0, 0, 0x15); return; } // only its place: not its size, not what's in front
+    }
+    public static void CloseOlder() { foreach (var p in Others("window").Where(Older)) End(p); }
+    // ...and the helper in the tray: a fresh one gets ready first, then the old one leaves (no gap, still logged in)
+    public static void FreshHelper() { if (Enabled && Helper.HasLogin && Running) try { Process.Start(new ProcessStartInfo(App, "--helper-takeover") { UseShellExecute = false }); } catch { } }
+    struct Box { public int L, T, R, B; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Box at);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint how);
     public static void CloseOldWindows() { foreach (var p in Others("window").Where(FromBefore)) End(p); }
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int how);

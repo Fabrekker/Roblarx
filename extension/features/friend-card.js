@@ -12,10 +12,28 @@
     const PERSON = "M8 1.500a3.500 3.500 0 1 1 0 7 3.500 3.500 0 0 1 0-7zM1.500 15a6.500 5.500 0 0 1 13 0z";
     const THUMB = "M1 7h3v8H1zM5.500 7l3-6c1.600 0 2.200 1 1.900 2.500L10 6h4.200c.9 0 1.300.8 1.100 1.600l-1.500 6.200c-.2.8-.7 1.200-1.500 1.200H5.500z";
 
+    function badgeHeader(friend, name, sign) {
+        const minutes = Math.max(0, Math.floor((Date.now() - sign.t) / 60000));
+        const ago = minutes < 1 ? "Just now" : minutes < 60 ? minutes + "m ago" :
+            minutes < 1440 ? Math.floor(minutes / 60) + "h ago" : Math.floor(minutes / 1440) + "d ago";
+        const date = new Date(sign.t);
+        const short = date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+        return [
+            el("div", { class: "roblarx-gc-identity" },
+                el("div", {}, el("div", { class: "roblarx-gc-title", text: name }),
+                    friend.name ? el("div", { class: "roblarx-gc-by", title: "@" + friend.name, text: "@" + friend.name }) : null),
+                el("b", { text: "Fake Offline" })),
+            el("div", { class: "roblarx-gc-badge" },
+                el("div", {}, el("strong", { text: "Badge Earned" }),
+                    el("time", { datetime: date.toISOString(), title: date.toLocaleString(), text: ago + " · " + short })),
+                sign.game ? el(/^\d+$/.test(sign.place || "") ? "a" : "div", { class: "roblarx-gc-source", ...(/^\d+$/.test(sign.place || "") ? { href: `https://www.roblox.com/games/${sign.place}`, title: "Open the game's page" } : {}), text: sign.game.replace(/([^\s]+) (\S+)$/, "$1\u00a0$2") }) : null)
+        ];
+    }
+
     // get(id) -> { friend, presence, play, also: [{ id, name, username, head }], pinned } or null; tileOf(id) -> the hovered tile
     R.friendCard = function ({ get, tileOf, onClose, font }) {
         const FULL = 486; // about how tall a card with every detail is
-        let id = null, placed = null, onCard = false, away = false, sig = "", lastY = 0, side = "", openTimer, closeTimer, games = {};
+        let id = null, placed = null, onCard = false, away = false, sig = "", day = "", lastY = 0, side = "", openTimer, closeTimer, games = {};
         const card = el("div", { class: "roblarx-gamecard", hidden: true });
         card.style.fontFamily = font || "";
         R.theme.apply(card);
@@ -32,13 +50,20 @@
                 for (const x of document.querySelectorAll(".roblarx-tile.is-open")) if (x !== t) x.classList.remove("is-open");
             }
             const r = t.getBoundingClientRect(), under = innerHeight - r.bottom - 16, over = r.top - 16, need = big ? FULL : card.scrollHeight;
-            if (placed !== id) side = under >= need || under >= over ? "under" : "over";
-            card.classList.toggle("is-tight", need > (side === "under" ? under : over)); // short on room: same info, packed closer
+            // Above or under the person, where there's the most room (again when the row moved). Never over anyone in the row
+            if (placed !== id || (!onCard && (side === "under" ? under : over) < need)) side = under >= need || under >= over ? "under" : "over";
             placed = id;
+            const room = Math.max(150, side === "under" ? under : over), tall = () => card.offsetHeight, scrolled = card.querySelector(".roblarx-gc-body")?.scrollTop || 0;
             card.style.left = `${Math.max(12, Math.min(r.left + r.width / 2 - card.offsetWidth / 2, innerWidth - card.offsetWidth - 12))}px`;
             card.style.top = side === "under" ? `${r.bottom + 8}px` : "auto";
             card.style.bottom = side === "over" ? `${innerHeight - r.top + 8}px` : "auto";
-            card.style.maxHeight = `${Math.max(150, side === "under" ? under : over)}px`;
+            // Short on room, one step at a time: packed closer, a lower picture, then without the description. Only then it scrolls
+            card.style.maxHeight = "none"; card.style.removeProperty("--gc-pic"); card.classList.remove("is-tight", "is-short");
+            if (tall() > room) card.classList.add("is-tight");
+            const lower = least => { const pic = card.querySelector(".roblarx-gc-img"); if (pic && tall() > room) card.style.setProperty("--gc-pic", `${Math.max(least, pic.offsetHeight - (tall() - room))}px`); };
+            lower(84);
+            if (tall() > room) { card.classList.add("is-short"); card.style.removeProperty("--gc-pic"); lower(64); }
+            card.style.maxHeight = `${room}px`; const body = card.querySelector(".roblarx-gc-body"); if (body && scrolled) body.scrollTop = scrolled;
         }
         function draw() {
             const d = id && get(id);
@@ -46,10 +71,12 @@
             const p = d.presence || {}, name = d.friend.displayName || d.friend.name || "Unknown";
             const kind = L.presenceKind(p), uni = kind === "game" && p.universeId ? String(p.universeId) : "";
             const g = uni && games[uni];
-            const played = kind === "game" ? L.playText(d.play, Date.now()) : "";
+            const started = kind === "game" && d.play?.k && d.play.t ? Math.min(d.play.t,d.play.c||d.play.t) : 0;
+            const played = started ? L.liveDuration(Date.now()-started)+(d.play.x?"":"+") : "";
             const before = d.play && d.play.last, seen = kind === "offline" && d.play && d.play.o;
             const was = kind !== "game" && before && Date.now() - before.end < 7 * 86_400_000 ? before : null; // their last session, up to a week back
-            const now = JSON.stringify([id, p, d.sign, d.sign && Math.round((Date.now() - d.sign.t) / 60_000), d.play && d.play.sub, g || 0, played, d.also, was, seen, d.lastWith]);
+            day = new Date(Date.now()).toDateString(); // "Today" in the card is only right for this day
+            const now = JSON.stringify([id, day, p, d.sign, d.sign && Math.floor((Date.now() - d.sign.t) / 60_000), d.play && d.play.sub, g || 0, played, d.also, was, seen, d.lastWith]);
             if (now === sig && !card.hidden) return place(!!uni); // nothing new: leave it alone
             sig = now;
             const people = list => el("div", { class: "roblarx-gc-people" },
@@ -88,7 +115,8 @@
                 a.addEventListener("click", e => { if (a.getAttribute("href") === "#") e.preventDefault(); });
                 return el("span", { class: "roblarx-gc-gamewrap" }, a);
             };
-            const row = (label, value) => el("div", { class: `roblarx-gc-row ${typeof value === "string" || value.classList.contains("roblarx-gc-gamewrap") ? "" : "is-people"}` }, el("span", { class: "roblarx-gc-label", text: label }), typeof value === "string" ? el("span", { class: "roblarx-gc-time", text: value }) : value);
+            const row = (label, value) => el("div", { class: `roblarx-gc-row ${typeof value === "string" || value.classList.contains("roblarx-gc-gamewrap") ? "" : "is-people"}` }, el("span", { class: "roblarx-gc-label", text: d.sign && kind === "offline" ? label.replace(/:$/, "") : label }), typeof value === "string" ? el("span", { class: "roblarx-gc-time", text: value }) : value);
+            const shown = was && (!d.sign || kind !== "offline" || d.lastWith.length) ? was : null; // Fake Offline: the last game only when another friend was in it with them
             const facts = g ? [["Genre", g.genre], ["Updated", L.agoText(g.updated, Date.now())]].filter(x => x[1]) : [];
             const sub = L.inSubPlace(p) ? L.subText({ sub: (d.play && d.play.pp === String(p.placeId) && d.play.sub) || p.sub || "..." }) : kind === "game" && p.placeId && p.rootPlaceId ? "Main Game" : ""; // which part of the game they're in, kept current while the card is open
             const canJoin = L.canJoin(p);
@@ -106,18 +134,20 @@
                             facts.length ? el("dl", { class: "roblarx-gc-facts" }, facts.map(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]).flat()) : null,
                         ]
                         : [
+                            ...(d.sign ? badgeHeader(d.friend, name, d.sign) : [
                             el("div", { class: "roblarx-gc-title", text: name }),
                             d.friend.name ? el("div", { class: "roblarx-gc-by", text: `@${d.friend.name}` }) : null,
-                            d.sign ? el("div", { class: "roblarx-gc-fake" }, el("b", { text: "Fake Offline" }), el("span", { text: L.signText(name, d.sign, Date.now()) })) : el("div", { class: "roblarx-gc-by", text: kind === "game" ? "In a game (they keep which one private)" : L.presenceText(p) }),
+                            el("div", { class: "roblarx-gc-by", text: kind === "game" ? "In a game (they keep which one private)" : L.presenceText(p) }),
+                            ]),
                             // what Roblarx saw last time (Roblox itself keeps no history)
                             was || seen ? el("div", { class: "roblarx-gc-here" },
-                                was ? row("Last Played:", lastGame(was)) : null,
-                                was && L.playText(was, was.end) ? row("Playtime:", L.playText(was, was.end)) : null,
-                                was && d.lastWith.length ? row("Played With:", people(d.lastWith)) : null,
+                                shown ? row("Last Played:", lastGame(shown)) : null,
+                                shown && L.playText(shown, shown.end) ? row("Playtime:", L.playText(shown, shown.end)) : null,
+                                shown && d.lastWith.length ? row("Played With:", people(d.lastWith)) : null,
                                 seen ? row("Last Online:", L.whenText(seen, Date.now())) : was && kind === "offline" ? row("Last Online:", L.whenText(was.end, Date.now())) : null) : null,
                         ],
                     played || d.also.length ? el("div", { class: "roblarx-gc-here" },
-                        played ? el("div", { class: "roblarx-gc-row" }, el("span", { class: "roblarx-gc-label", text: "Playtime:" }), el("span", { class: "roblarx-gc-time", text: played })) : null,
+                        played ? el("div", { class: "roblarx-gc-row" }, el("span", { class: "roblarx-gc-label", text: "Playtime:" }), el("span", { class: "roblarx-gc-time", text: played, "data-rx-start": started, "data-lower-bound": d.play.x?"no":"yes" })) : null,
                         // friends playing the same game: in their server ("Playing With:"), then in another server ("Other Servers:")
                         ...[[false, "Playing With:"], [true, "Other Servers:"]].map(([far, label]) => {
                             const list = d.also.filter(a => a.far === far); // same server, then the same game in another server
@@ -185,12 +215,13 @@
         document.addEventListener("keydown", onKey);
         window.addEventListener("scroll", onScroll, { passive: true });
         // Game details go stale: forget them now and then so a long-open tab shows fresh numbers
+        const seconds = setInterval(()=>{if(document.hidden||card.hidden)return;R.tickDurations?.(card);if(day!==new Date(Date.now()).toDateString())draw()},1000);
         const fresh = setInterval(() => { games = {}; if (!card.hidden) draw(); }, 5 * 60_000);
 
         return {
             show, leave, hide, isOpen: () => !card.hidden,
             refresh: () => { if (!card.hidden) draw(); },
-            destroy() { hide(); clearInterval(fresh); document.removeEventListener("keydown", onKey); document.removeEventListener("pointermove", onMove); document.removeEventListener("pointerdown", onPress, true); document.removeEventListener("pointerover", onMove); document.documentElement.removeEventListener("pointerleave", onGone); window.removeEventListener("scroll", onScroll); card.remove(); },
+            destroy() { hide(); clearInterval(seconds); clearInterval(fresh); document.removeEventListener("keydown", onKey); document.removeEventListener("pointermove", onMove); document.removeEventListener("pointerdown", onPress, true); document.removeEventListener("pointerover", onMove); document.documentElement.removeEventListener("pointerleave", onGone); window.removeEventListener("scroll", onScroll); card.remove(); },
         };
     };
 })();

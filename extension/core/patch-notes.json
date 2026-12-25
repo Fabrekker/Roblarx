@@ -1,4 +1,38 @@
 [
-    {"v":"0.11.27","app":"1.4.14","date":"2026-12-18","added":["Settings work without a refresh"],"fixed":["Bell and pin switches"]},
-    {"v":"0.11.26","app":"1.4.13","date":"2026-12-18","added":["Bell buttons can be turned off in Connections","Changed some texts"],"fixed":[]}
+  {
+    "v": "0.11.78",
+    "app": "1.4.32",
+    "date": "2026-12-25",
+    "added": [
+      "Servers page: friend, private and all public servers in one place",
+      "Join from game cards, search and friends. Play picks a good server for you",
+      "My Playtime: dates, session times, and any size you like",
+      "Close Roblox's left menu with the arrow on its edge"
+    ],
+    "fixed": [
+      "Continue, playtime and the activity log are always up to date",
+      "No more ads flashing on Home, and cleaner cards"
+    ]
+  },
+  {
+    "v": "0.11.27",
+    "app": "1.4.14",
+    "date": "2026-12-18",
+    "added": [
+      "Settings work without a refresh"
+    ],
+    "fixed": [
+      "Bell and pin switches"
+    ]
+  },
+  {
+    "v": "0.11.26",
+    "app": "1.4.13",
+    "date": "2026-12-18",
+    "added": [
+      "Bell buttons can be turned off in Connections",
+      "Changed some texts"
+    ],
+    "fixed": []
+  }
 ]

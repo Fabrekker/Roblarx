@@ -1,5 +1,5 @@
 /* Roblarx on roblox.com - our own look; colors come from styles/themes.css. */
-.roblarx-hide { display: none !important; }
+.roblarx-hide, .roblarx-continue-room { display: none !important; }
 
 /* Our parts sit inside Roblox's page: they borrow its font, heading and picture size (set on the row by
    features/friend-pins.js as --rxh-*), and these resets keep Roblox's own styles from bending them. */
@@ -31,14 +31,16 @@
 .roblarx-none { margin: 22px 4px; font-size: 15px; color: var(--soft); }
 
 .roblarx-tile { contain: layout style; position: relative; flex: none; width: calc(var(--pic) + 20px); text-align: center; cursor: pointer; }
-.roblarx-tile.is-dragging { opacity: .35; }
-.roblarx-tile.roblarx-ghost { position: fixed; left: 0; top: 0; z-index: 99995; pointer-events: none; will-change: transform; opacity: .9; } /* what follows your mouse while dragging */
-.roblarx-ghost .roblarx-pinbtn { display: none; }
+.roblarx-track.is-grabbing .roblarx-tile { pointer-events: none; }
+.roblarx-track.is-grabbing .roblarx-pinbtn { visibility: hidden; }
+.roblarx-track.is-grabbing .roblarx-avatar::before { display: none; }
+.roblarx-track .roblarx-tile.is-dragging .roblarx-avatar {
+    box-shadow: 0 0 0 4px var(--rx-surface, #24262a), 0 0 0 7px var(--rx-accent, #5b7dff);
+}
+.roblarx-track .roblarx-tile.is-dragging .roblarx-name { font-weight: 700; }
+.roblarx-track.is-grabbing { overflow-anchor: none; }
+.roblarx-track.is-grabbing .roblarx-divider { visibility: hidden; }
 .roblarx-track.is-grabbing, .roblarx-track.is-grabbing * { cursor: grabbing !important; }
-.roblarx-editing > .roblarx-sec { content-visibility: auto; contain-intrinsic-size: auto 168px; } /* sections off the screen aren't drawn while you move things */
-.roblarx-tile.roblarx-drop-before::before, .roblarx-tile.roblarx-drop-after::after { content: ""; position: absolute; top: 4px; height: var(--pic); width: 3px; border-radius: 2px; background: var(--rx-accent); }
-.roblarx-tile.roblarx-drop-before::before { left: -7px; }
-.roblarx-tile.roblarx-drop-after::after { right: -7px; }
 .roblarx-tile a { display: block; outline: none; }
 .roblarx-avatar {
     position: relative; width: var(--pic); height: var(--pic); margin: 0 auto 13px; border-radius: 50%;
@@ -78,7 +80,8 @@
 
 /* ---------- Game card (hover a friend) ---------- */
 .roblarx-gamecard { display: flex; flex-direction: column; position: fixed; z-index: 99990; box-sizing: border-box; width: 264px; border-radius: 14px; background: var(--rx-surface); color: var(--rx-text); box-shadow: 0 14px 34px rgba(0, 0, 0, .5), 0 0 0 1px color-mix(in srgb, var(--rx-border) 55%, transparent); font-size: 14px; }
-.roblarx-gc-img { flex: none; height: 148px; border-radius: 14px 14px 0 0; overflow: hidden; background: var(--rx-raised); }
+.is-short .roblarx-gc-about { display: none; }
+.roblarx-gc-img { flex: none; height: var(--gc-pic, 148px); border-radius: 14px 14px 0 0; overflow: hidden; background: var(--rx-raised); }
 .roblarx-gc-img img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .roblarx-gc-body { padding: 13px 14px 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--rx-border) transparent; }
 .roblarx-gc-title { font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
@@ -93,7 +96,7 @@
 .roblarx-gc-facts dt { display: none; }
 .roblarx-gc-facts dt:last-of-type { display: block; }
 .roblarx-gc-facts dd:not(:last-child)::after { content: "·"; margin-left: 4px; color: var(--rx-muted); }
-.is-tight > .roblarx-gc-img, .is-tight > .roblarx-gc-gamelink .roblarx-gc-img { height: 104px; }
+.is-tight > .roblarx-gc-img, .is-tight > .roblarx-gc-gamelink .roblarx-gc-img { height: var(--gc-pic, 104px); }
 .is-tight .roblarx-gc-body { padding-top: 10px; }
 .is-tight .roblarx-gc-about { -webkit-line-clamp: 2; margin-top: 5px; }
 .is-tight .roblarx-gc-counts { margin-top: 7px; }
@@ -207,18 +210,25 @@
 .roblarx-layout > [data-roblarx-hidden] { display: none !important; }
 .roblarx-layoutbtn { flex: none; height: 36px; padding: 0 14px; margin-right: -8px; /* sits right next to Search connections */ border-radius: 8px; border: 1px solid var(--rx-border, #3c3f48); background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .roblarx-layoutbtn:hover { background: var(--rx-hover, rgba(255,255,255,.06)); }
-.roblarx-editing > .roblarx-sec { position: relative; max-height: 168px; overflow: hidden; outline: 2px dashed var(--rx-accent, #5b7dff); outline-offset: 4px; border-radius: 10px; margin-bottom: 18px !important; padding-top: 34px; }
+.roblarx-editing > .roblarx-sec { position: relative; flex: none; outline: 1px dashed color-mix(in srgb, var(--rx-accent, #5b7dff) 64%, transparent); outline-offset: 4px; border-radius: 10px; margin-bottom: 18px !important; padding-top: 34px; }
 .roblarx-editing > .roblarx-sec[data-roblarx-hidden] { display: block !important; opacity: .4; }
-.roblarx-editing > .roblarx-sec.is-dragging { opacity: .5; }
-.roblarx-sectools { position: absolute; top: 0; left: 0; right: 0; height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 6px; z-index: 5; background: var(--rx-panel, #24262a); border-radius: 8px; font-size: 13px; }
+.roblarx-sectools { position: absolute; top: 0; left: 0; right: 0; height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 6px; z-index: 5; background: var(--rx-surface, #24262a); border-radius: 8px; font-size: 13px; }
 .roblarx-secgrip { width: 22px; height: 22px; cursor: grab; border-radius: 6px; background: radial-gradient(circle, var(--rx-accent, #5b7dff) 1.6px, transparent 1.8px) 0 0 / 7px 7px; opacity: .9; }
 .roblarx-secgrip:active { cursor: grabbing; }
 .roblarx-secname { font-weight: 700; margin-right: auto; }
 .roblarx-secbtn { min-width: 30px; height: 24px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--rx-border, #3c3f48); background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
 .roblarx-secbtn:hover { background: var(--rx-hover, rgba(255,255,255,.08)); }
-.roblarx-dropline { position: fixed; top: 0; will-change: transform; height: 3px; border-radius: 2px; background: var(--rx-accent, #5b7dff); z-index: 99999; pointer-events: none; }
-.roblarx-layoutbar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 99998; display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 12px; background: var(--rx-panel, #24262a); border: 1px solid var(--rx-border, #3c3f48); box-shadow: 0 8px 24px rgba(0,0,0,.35); font-size: 13px; }
+.roblarx-layoutbar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 99998; display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 12px; background: var(--rx-surface, #24262a); border: 1px solid var(--rx-border, #3c3f48); box-shadow: 0 8px 24px rgba(0,0,0,.35); font-size: 13px; }
 .roblarx-layoutsay { color: var(--soft, #a9acb4); margin-right: 4px; }
+/* My Playtime while you customize the layout: its left edge, bottom edge and corner drag to any size. The corner itself stays the same size */
+.rxplay.roblarx-sizing { position: relative; }
+.roblarx-sizer { position: absolute; inset: -8px; border: calc(1px / var(--rx-play-size, 1)) dashed color-mix(in srgb, var(--rx-accent, #5b7dff) 64%, transparent); border-radius: 10px; pointer-events: none; z-index: 6; }
+.roblarx-sizer > * { position: absolute; pointer-events: auto; touch-action: none; }
+.roblarx-sizer .is-left { left: calc(-6px / var(--rx-play-size, 1)); top: 0; bottom: 0; width: calc(12px / var(--rx-play-size, 1)); cursor: ew-resize; }
+.roblarx-sizer .is-bottom { bottom: calc(-6px / var(--rx-play-size, 1)); left: 0; right: 0; height: calc(12px / var(--rx-play-size, 1)); cursor: ns-resize; }
+.roblarx-sizer .is-corner { left: -9px; bottom: -9px; width: 18px; height: 18px; padding: 0; border: 3px solid #fff; border-radius: 50%; background: var(--rx-accent, #335fff); box-shadow: 0 1px 5px rgba(0, 0, 0, .5); cursor: nesw-resize; zoom: calc(1 / var(--rx-play-size, 1)); }
+.roblarx-sizer .is-corner:hover, .roblarx-sizer .is-corner:focus-visible { outline: 3px solid color-mix(in srgb, var(--rx-accent, #335fff) 45%, transparent); }
+@media (max-width: 760px) { .roblarx-layoutbar { flex-wrap: wrap; justify-content: center; } }
 .roblarx-head .roblarx-layoutbtn { margin-left: auto; }
 .roblarx-head .roblarx-layoutbtn + .roblarx-find { margin-left: 0; }
 .roblarx-head .roblarx-layoutbtn:last-child { margin-right: 0; }
@@ -230,13 +240,27 @@
 .roblarx-gc-sub { margin: 1px 0 3px; font-size: 12.5px; font-weight: 600; color: var(--rx-muted); overflow-wrap: anywhere; } /* "Sub-place: AFK World", right under the game's name */
 .roblarx-alert-place { display: block; color: var(--rx-muted); font-size: 12px; }
 /* "Fake Offline": a badge says they're on anyway */
-.roblarx-gc-fake { display: grid; gap: 4px; justify-items: start; margin: 4px 0 2px; font-size: 13px; line-height: 1.4; color: var(--rx-muted); }
-.roblarx-gc-fake b { padding: 2px 9px; border-radius: 999px; font-size: 12px; color: #ffb84d; background: color-mix(in srgb, #ffb84d 16%, transparent); }
+.roblarx-gc-identity { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; align-items:center; }
+.roblarx-gc-identity .roblarx-gc-title { font-size:16px; line-height:20px; }
+.roblarx-gc-identity .roblarx-gc-by { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; line-height:17px; }
+.roblarx-gc-badge { margin-top:10px; font-size:13px; line-height:17px; }
+.roblarx-gc-badge > div:first-child { display:flex; align-items:baseline; flex-wrap:wrap; justify-content:space-between; gap:2px 5px; }
+.roblarx-gc-badge strong { color:var(--rx-badge); font-weight:700; }
+.roblarx-gc-badge time { padding-right:5px; letter-spacing:normal; color:var(--rx-muted); font:400 12px/17px "Segoe UI",sans-serif; font-variant-numeric:proportional-nums; letter-spacing:-.015em; }
+.roblarx-gc-source { display:block; margin-top:4px; overflow-wrap:anywhere; font-weight:600; color:inherit; text-decoration:none; }
+.roblarx-gamecard a.roblarx-gc-source:is(:hover,:focus-visible) { text-decoration:underline; }
+.roblarx-gc-badge + .roblarx-gc-here { margin-top:10px; padding-top:10px; font-size:13px; line-height:17px; }
+.roblarx-gc-badge + .roblarx-gc-here .roblarx-gc-row { display:grid; grid-template-columns:83px minmax(0,1fr); gap:6px; overflow-wrap:anywhere; }
+.roblarx-gc-badge + .roblarx-gc-here .roblarx-gc-row + .roblarx-gc-row { margin-top:7px; }
+.roblarx-gc-body:has(> .roblarx-gc-identity) { --rx-badge:color-mix(in srgb,#ffab29 76%,var(--rx-text)); padding-block:10px 16px; }
+.roblarx-gc-identity b { min-width:91px; text-align:center; box-sizing:border-box; white-space:nowrap; line-height:18px; padding: 2px 10px; border-radius: 999px; font-size: 12px; color: var(--rx-badge); background: color-mix(in srgb, #ffb84d 16%, transparent); }
 .roblarx-status.is-fake { color: #ffb84d; }
 
 /* ---------- "Loading Roblox Launcher" after a click on Join ---------- */
 .roblarx-joinpop { position: fixed; inset: 0; z-index: 99999; display: grid; place-items: center; background: rgba(8, 9, 12, .58); opacity: 0; transition: opacity .16s; font-family: "Segoe UI", system-ui, sans-serif; line-height: 1.35; }
-.roblarx-joinpop.is-on { opacity: 1; }
+.roblarx-joinpop.is-on { opacity: 1; pointer-events: auto; }
+.roblarx-theirs, .roblarx-theirs * { visibility: hidden !important; pointer-events: none !important; } /* Roblox's own loading box, while ours is there */
+html.roblarx-unlocked body { pointer-events: auto !important; }
 .roblarx-join-box { position: relative; box-sizing: border-box; width: 340px; max-width: calc(100vw - 32px); padding: 30px 26px 24px; border-radius: 18px; background: var(--rx-surface); border: 1px solid var(--rx-border); box-shadow: 0 18px 50px rgba(0, 0, 0, .5); color: var(--rx-text); text-align: center; transform: scale(.94); transition: transform .16s; }
 .is-on > .roblarx-join-box { transform: none; }
 .roblarx-joinpop .roblarx-join-x { position: absolute; right: 12px; top: 12px; width: 32px; height: 32px; padding: 0; margin: 0; min-width: 0; border: 0; border-radius: 9px; background: none; color: var(--rx-muted); cursor: pointer; display: grid; place-items: center; }
@@ -251,7 +275,97 @@
 .roblarx-join-who b { color: var(--rx-text); font-weight: 600; }
 .roblarx-join-btn { position: relative; display: flex; align-items: center; justify-content: center; gap: 10px; height: 44px; margin-top: 20px; border-radius: 10px; background: var(--rx-accent); color: var(--rx-on-accent); font-size: 15px; font-weight: 700; overflow: hidden; }
 .roblarx-join-btn::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 25%, rgba(255, 255, 255, .22) 50%, transparent 75%); transform: translateX(-100%); animation: roblarx-shine 1.5s linear infinite; }
+.roblarx-joinpop a.roblarx-join-get { color: var(--rx-on-accent) !important; text-decoration: none !important; cursor: pointer; }
+.roblarx-joinpop a.roblarx-join-get:hover { background: color-mix(in srgb, var(--rx-accent) 88%, #fff); }
+.roblarx-joinpop a.roblarx-join-get::before { content: none; }
+.roblarx-join-box:has(.roblarx-join-get) .roblarx-join-r { animation: none; }
 @keyframes roblarx-shine { to { transform: translateX(100%); } }
 .roblarx-join-spin { width: 17px; height: 17px; box-sizing: border-box; border-radius: 50%; border: 2.5px solid color-mix(in srgb, var(--rx-on-accent) 35%, transparent); border-top-color: var(--rx-on-accent); animation: roblarx-spin .8s linear infinite; }
 @keyframes roblarx-spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .roblarx-join-r, .roblarx-join-btn::before { animation: none; } }
+
+/* Both order editors use the current theme. The section itself moves, including its live carousel. */
+.roblarx-sorting { overflow-anchor: none; user-select: none; }
+.roblarx-sectools, .roblarx-orderitem { touch-action: none; cursor: grab; }
+.roblarx-editing > .roblarx-sec.roblarx-lifted, .roblarx-orderitem.roblarx-lifted {
+    position: relative; z-index: 99993; opacity: 1; cursor: grabbing; pointer-events: none;
+    background: var(--rx-surface, #24262a); outline: 2px solid var(--rx-accent, #5b7dff); outline-offset: 2px;
+    box-shadow: 0 12px 32px rgb(0 0 0 / .23); border-radius: 10px;
+}
+.roblarx-landing { position: fixed; pointer-events: none; box-sizing: border-box; z-index: 4;
+    border-radius: 10px; outline: 2px dashed var(--rx-accent, #5b7dff);
+    background: color-mix(in srgb, var(--rx-accent, #5b7dff) 10%, transparent); }
+.roblarx-listbtn { height: 36px; padding: 0 12px; border: 1px solid var(--rx-border); color: inherit; font-size: 13px; font-weight: 600; background: var(--rx-surface, #24262a); border-radius: 9px; cursor: pointer; }
+.roblarx-listbtn::before { content: ""; display: inline-block; width: 12px; height: 2px; margin: 0 7px 4px 0; background: currentColor; box-shadow: 0 4px, 0 -4px; }
+.roblarx-listbtn:hover, .roblarx-listbtn[aria-expanded=true] { background: color-mix(in srgb, var(--rx-accent) 16%, var(--rx-surface, #24262a)); border-color: var(--rx-accent); }
+/* While you arrange: List and Done on top of the layout, in no section */
+.roblarx-layouttop { display: flex; flex: none; justify-content: flex-end; gap: 8px; margin: 0 0 14px; }
+.roblarx-layouttop .roblarx-layoutbtn { margin: 0; }
+.roblarx-layoutbtn.is-on, .roblarx-layoutbtn.is-on:hover { padding: 0 20px; border-color: var(--rx-accent, #335fff); background: var(--rx-accent, #335fff); color: var(--rx-on-accent, #fff); }
+.roblarx-orderend { position: sticky; bottom: -10px; order: 9999; flex: none; margin: 0 -10px -10px; padding: 3px 10px 10px; background: inherit; }
+.roblarx-orderend .roblarx-secbtn { width: 100%; height: 34px; }
+.roblarx-orderlist { position: fixed; z-index: 99999; display: flex; flex-direction: column; gap: 7px; padding: 10px;
+    width: min(370px, calc(100vw - 16px)); overflow-y: auto; overscroll-behavior: contain; border-radius: 15px;
+    background: var(--rx-surface, #24262a); color: var(--rx-text); border: 1px solid var(--rx-border); box-shadow: 0 12px 36px rgb(0 0 0 / .28); box-sizing: border-box; }
+.roblarx-orderitem { display: flex; flex: none; align-items: center; gap: 7px; padding: 9px; border-radius: 10px;
+    font-size: 14px; border: 1px solid var(--rx-border); background: var(--rx-surface, #24262a); }
+.roblarx-orderlist .roblarx-secbtn { background: var(--rx-raised); }
+.roblarx-layoutbar .roblarx-btn { border: 1px solid var(--rx-border); background: var(--rx-raised); color: var(--rx-text); padding: 6px 12px; font: inherit; border-radius: 8px; cursor: pointer; }
+.roblarx-layoutbar .roblarx-btn.is-on { color: var(--rx-on-accent); border-color: var(--rx-accent); background: var(--rx-accent); }
+.roblarx-orderitem:hover { border-color: var(--rx-accent); }
+.roblarx-orderitem .roblarx-secname { overflow-wrap: anywhere; min-width: 0; }
+.roblarx-orderitem .roblarx-secgrip { flex: none; }
+.roblarx-orderitem.is-hidden-row .roblarx-secname { opacity: .65; }
+.roblarx-orderitem button { height: 30px; flex: none; }
+.roblarx-orderitem button:disabled { opacity: .32; cursor: default; }
+
+/* Extension update confirmation. Keep it below the site header and inside narrow windows. */
+.roblarx-toast.roblarx-release {
+    display: block; box-sizing: border-box; width: min(432px, calc(100vw - 24px)); padding: 13px;
+    white-space: normal; overflow-wrap: anywhere; max-height: calc(100vh - 68px); overflow-y: auto;
+    border-radius: 17px; box-shadow: 0 8px 22px rgb(6 11 22 / .18); font: 14px/1.4 system-ui, sans-serif;
+}
+.roblarx-release .rx-summary { display: flex; gap: 12px; align-items: center; }
+.roblarx-release .rx-brand { position: relative; flex: none; width: 40px; height: 40px; background: center/contain no-repeat url("data:image/png;base64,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"); }
+.roblarx-release .rx-brand::after {
+    content: "✓"; position: absolute; bottom: -2px; right: -3px; text-align: center; width: 17px; border-radius: 50%;
+    font: 700 12px/17px system-ui; color: #102e23; background: #68e6ad; box-shadow: 0 0 0 2px var(--rx-surface);
+}
+.roblarx-release .rx-message { flex: 1; }
+.roblarx-release .rx-message strong { color: var(--rx-text); font-size: 15px; font-weight: 700; }
+.roblarx-release .rx-message small { display: block; font-size: 12px; color: var(--rx-muted); margin-top: 3px; }
+.roblarx-toast.roblarx-release button {
+    margin: 0; border: none; background: transparent; border-radius: 9px; padding: 8px;
+    font: 600 12px/1.3 system-ui; cursor: pointer; color: var(--rx-text);
+}
+.roblarx-toast.roblarx-release .rx-notes {
+    padding: 9px 12px; background: color-mix(in srgb, var(--rx-accent) 15%, var(--rx-surface));
+    color: color-mix(in srgb, var(--rx-accent) 38%, var(--rx-text));
+}
+.roblarx-toast.roblarx-release .rx-close { font: 400 20px/1 system-ui; }
+.roblarx-toast.roblarx-release button:hover { background: var(--rx-raised); }
+.roblarx-release .rx-changes { margin: 14px 0 0; padding: 12px 2px 0; border-top: 1px solid var(--rx-border); font-size: 13px; line-height: 1.5; }
+.roblarx-release .rx-changes[hidden] { display: none !important; }
+.roblarx-release .rx-changes div + div { margin-top: 6px; }
+@media (max-width: 444px) {
+    .roblarx-release .rx-summary { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; }
+    .roblarx-release .rx-notes { grid-area: 2/2; justify-self: start; }
+    .roblarx-release .rx-close { grid-area: 1/3; }
+}
+
+.roblarx-gamecard .roblarx-gc-badge + .roblarx-gc-here .roblarx-gc-game:not(:hover):not(:focus-visible) { text-decoration:none; }
+.roblarx-gamecard.roblarx-theme-daylight, .roblarx-gamecard.roblarx-theme-auto:not([data-rx-mode="dark"]) { --rx-activity-ink:#8a4900; }
+.roblarx-gc-identity b, .roblarx-gc-badge strong { color:var(--rx-activity-ink,var(--rx-badge)); }
+.roblarx-theme-auto[data-rx-mode="dark"] .roblarx-gc-body:has(> .roblarx-gc-identity) { --rx-badge:#ffb653; }
+.roblarx-gamecard .roblarx-gc-body:has(> .roblarx-gc-identity) :is(.roblarx-gc-identity,.roblarx-gc-badge,.roblarx-gc-here) * { font-family:"Segoe UI",sans-serif!important; }
+.roblarx-gc-badge + .roblarx-gc-here .roblarx-gc-time { letter-spacing:-.01em!important; font-weight:700; }
+
+/* ---------- The top game in Roblox's search list: as tall as Roblox's own rows, filled from left to right ---------- */
+li.navbar-search-option.roblarx-topgame { display: flex !important; align-items: center; box-sizing: border-box; height: 57px; padding: 0 12px 0 0 !important; }
+li.navbar-search-option.roblarx-topgame > .roblarx-topgame-page { display: flex !important; flex: 1; align-items: center; gap: 10px; box-sizing: border-box; min-width: 0; width: auto; height: 100%; padding: 0 14px 0 12px; color: inherit; text-decoration: none; line-height: 1.3; }
+.roblarx-topgame img, .roblarx-topgame-noart { flex: none; width: 40px; height: 40px; margin: 0; border-radius: 8px; object-fit: cover; background: color-mix(in srgb, currentColor 12%, transparent); }
+.roblarx-topgame b { min-width: 0; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.roblarx-topgame small { flex: none; margin-left: auto; font-size: 14px; opacity: .75; white-space: nowrap; font-variant-numeric: proportional-nums; }
+li.navbar-search-option.roblarx-topgame > .roblarx-topgame-join { display: flex !important; flex: none; align-items: center; justify-content: center; box-sizing: border-box; width: auto !important; height: 34px !important; margin: 0 !important; padding: 0 18px !important; border-radius: 8px; background: var(--rx-accent) !important; color: var(--rx-on-accent) !important; font-size: 14px !important; font-weight: 700; line-height: 1 !important; text-decoration: none; }
+li.navbar-search-option.roblarx-topgame > .roblarx-topgame-join:hover { background: color-mix(in srgb, var(--rx-accent) 88%, #fff) !important; }
+.roblarx-topfirst > li.navbar-search-option.new-selected:not(.roblarx-topgame):not(:hover) { background: none; } /* Enter opens the top game, so only that row is lit */

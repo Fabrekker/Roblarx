@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "Roblarx",
-    "version": "0.11.34",
+    "version": "0.11.78",
     "description": "Your own quality-of-life tools for the Roblox website.",
     "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsGObsJjT0S5rJLPYkhzGlK9twp3o5ub+TmVf4zZQ6VrJPX/umPJTbKKZztZhKksebOS4ruZozu/i5YDH042KGM8rOm5/fZ8/GBCh18x/HEFHXHYHGXWBIbXx/rAYjLvcoy+4lwRUqjjIlg1Om+mjHmV8O+6xWYhIfvQN/8vU255G2ByJBvdc0H4rT20ZqlIFjuEXhP7CbqX4OTBOocv2WLGes0rCewJhzup8xAiUnduEZADyCM/IHan21goEWx7U0YDojEp0vP1v7sRH2iy5vM36k+rn1S2Y9LXnscxEB+6zPYeyayBUgEHmWckSNuemwD/9FehYorXY7vBbhrZq2QIDAQAB",
     "icons": {
@@ -50,11 +50,14 @@
             "js": [
                 "core/logic.js",
                 "core/schema.js",
-                "page/site-theme.js"
+                "page/site-theme.js",
+                "page/no-ads.js",
+                "page/left-menu.js"
             ],
             "css": [
                 "styles/themes.css",
-                "styles/site.css"
+                "styles/site.css",
+                "styles/left-menu.css"
             ],
             "run_at": "document_start"
         },
@@ -68,13 +71,19 @@
                 "features/friend-card.js",
                 "features/friend-pins.js",
                 "features/alerts.js",
-                "features/no-ads.js",
                 "features/home-layout.js",
+                "features/continue-live.js",
+                "core/playtime.js",
+                "features/my-playtime.js",
+                "features/servers.js",
+                "features/server-pick.js",
                 "features/join-pop.js",
+                "features/search-top.js",
                 "content.js"
             ],
             "css": [
-                "styles/roblarx.css"
+                "styles/roblarx.css",
+                "styles/activity.css"
             ],
             "run_at": "document_idle"
         }

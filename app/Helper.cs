@@ -131,6 +131,8 @@ static class Helper
     // Log out: the login (and whose it is) are forgotten; the helper stays on and waits until someone logs in again
     public static void LogOut() { ForgetLogin(); Status(false, "logged out"); Note("logged out"); }
     public static void ForgetLogin() { foreach (var f in new[] { "login.bin", "account.txt" }) try { File.Delete(P(f)); } catch { } }
+    // Logged in = they use the helper, so the launcher keeps itself up to date from then on. Turned on once: switched off by hand stays off
+    public static void UpdatesForHelper() { try { if (!HasLogin || Pref("updatesChosen", false)) return; Core.AppAutoUpdates = true; SetPref("updatesChosen", true); } catch { } }
     // Whose login it is ("Display name (@username)"), so people can see it's the account they meant
     public static string Account { get { try { return File.ReadAllText(P("account.txt")).Trim(); } catch { return ""; } } }
     // Checks a pasted login with Roblox; keeps it only if it works (and belongs to the same account as Roblarx, if known)
@@ -142,7 +144,7 @@ static class Helper
         string me, who = "";
         try { me = Me(c, out who); } catch (Exception e) { return "Roblox didn't accept it (" + e.Message + "). Copy it again and retry."; }
         if (me == null) return "Roblox didn't accept it. Make sure you're signed in and copy it again.";
-        SetPref("loginBoot", BootStamp); KeepLogin(c); try { File.WriteAllText(P("account.txt"), who); } catch { } Note("login saved");
+        SetPref("loginBoot", BootStamp); KeepLogin(c); try { File.WriteAllText(P("account.txt"), who); } catch { } Note("login saved"); UpdatesForHelper();
         return null;
     }
 
@@ -214,81 +216,50 @@ static class Helper
     {
         try
         {
-            var lines = new List<string>(); bool everyone = LogsEveryone(cfg); var bells = new HashSet<string>(Ids(cfg, "picked"));
+            var lines = new List<string>(); // everyone, always: Bell and Everyone only pick what you see
             foreach (var c in changes)
             {
-                if (!everyone && !bells.Contains((string)c["id"])) continue; // only your bell people are written down
                 if ((bool)c["first"]) continue;
-                if ((bool)c["isAfk"]) // AFK worlds are never listed (they aren't playing), and what led there goes too. Came from a real game: only that they left it
-                {
-                    if ((bool)c["leftGame"]) { lines.Add(Json.Serialize(new Dictionary<string, object> { { "t", Now() }, { "id", c["id"] }, { "name", NameOf(cfg, (string)c["id"]) }, { "what", "left their game" }, { "bell", false } })); continue; }
-                    if ((long)c["afkSince"] > 0) TakeBack((string)c["id"], false, (long)c["afkSince"]);
-                    if (!(bool)c["hop"] || (bool)c["moved"]) { TakeBack((string)c["id"], false); NeverMind((string)c["id"], Convert.ToString(c["k"])); if (LastWasPlaying((string)c["id"], Convert.ToString(c["k"]))) lines.Add(Json.Serialize(new Dictionary<string, object> { { "t", Now() }, { "id", c["id"] }, { "name", NameOf(cfg, (string)c["id"]) }, { "what", "left their game" }, { "bell", false } })); } // they were playing until now
-                    continue;
-                }
-                if ((long)c["afkSince"] > 0) { TakeBack((string)c["id"], false, (long)c["afkSince"]); continue; } // the AFK world made them rejoin: they never really left it
-                if (!(bool)c["hop"] && ((bool)c["quiet"] || (bool)c["moved"])) TakeBack((string)c["id"], (string)c["p"] != "2"); if ((bool)c["quiet"]) continue; // still there: not worth an entry, and the "left" of a moment ago goes
-                if ((string)c["p"] == "0" && ((bool)c["fromAfk"] || ((long)c["idle"] > 0 && !GotOnSince((string)c["id"], (long)c["idle"])))) continue; // AFK, then gone: they never did anything
-                string id = (string)c["id"], type = (string)c["p"], game = (string)c["n"], was; before.TryGetValue(id, out was); string wasType = (was ?? "").Split('|')[0];
-                string host = type == "2" ? HostOf(id, before, cfg) : null, g = game != "" ? game : "a game";
-                string what = type == "2" ? ((bool)c["moved"] ? "is now in " + g : host != null ? (wasType == "0" ? "is on, joined " : "joined ") + host + " in " + g : (wasType == "0" ? "is on, playing " : "joined ") + g) : type == "1" ? (wasType == "2" ? "left their game" : "is online") : type == "3" ? "is in Roblox Studio" : "went offline";
-                if ((bool)c["fromAfk"] && type == "1") continue; // out of an AFK world for a moment: the rejoin
+                string id = (string)c["id"], type = (string)c["p"], game = (string)c["n"], was, sub = SubText(c); before.TryGetValue(id, out was); string wasType = (was ?? "").Split('|')[0]; bool afk = (bool)c["isAfk"], moved = (bool)c["moved"];
+                if (type == "2" && (bool)c["hop"] && !moved && !afk) continue; // another server of the same place isn't news, except in an AFK place: that's the rejoin
+                bool blink; var last = Settle(id, type != "0" && !(type == "1" && wasType == "2"), out blink); bool lastGame = last != null && last.ContainsKey("game");
+                if (type == "2" && !afk && lastGame && InPlace(last, Convert.ToString(c["k"]), sub)) continue; // still where they were
+                if (type == "2" && !(bool)c["hop"] && !blink) moved = false; // really gone in between: they joined again
+                if (type == "1" && blink) { if (!lastGame) continue; wasType = "2"; } // they were never off, only out of their game
+                if (blink && type == "2") wasType = "1";
+                string host = type == "2" && !afk ? HostOf(id, before, cfg) : null, g = game != "" ? game : "a game";
+                string what = type == "2" ? (moved ? "is now in " + g : host != null ? (wasType == "0" ? "is on, joined " : "joined ") + host + " in " + g : (wasType == "0" ? "is on, playing " : "joined ") + g) : type == "1" ? (wasType == "2" ? "left their game" : "is online") : type == "3" ? "is in Roblox Studio" : "went offline";
                 var bell = news.FirstOrDefault(n => n[0] == id);
                 var row = new Dictionary<string, object> { { "t", Now() }, { "id", id }, { "name", NameOf(cfg, id) }, { "what", what }, { "bell", bell != null } };
-                if (type == "2") { row["game"] = g; row["pl"] = Convert.ToString(c["pl"]); row["k"] = Convert.ToString(c["k"]); string place = SubText(c); if (place != "") row["sub"] = place; if (host != null) row["with"] = host; } // for the hover details in Activity
-                if ((bool)c["fromAfk"] && type == "2" && InMainPlace(c) && ((bool)c["hop"] || (bool)c["back"])) row["wait"] = 60000L; // maybe only the rejoin: shown once it turns out to be real
+                if (type == "2") { row["game"] = g; row["pl"] = Convert.ToString(c["pl"]); row["k"] = Convert.ToString(c["k"]); if (sub != "" && (moved || sub != "Main Game")) row["sub"] = sub; if (host != null) row["with"] = host; if (afk) { row["rest"] = true; row["bell"] = false; } } // for the hover details in Activity
                 lines.Add(Json.Serialize(row));
             }
             if (lines.Count > 0) Locked(() => File.AppendAllLines(P("activity.jsonl"), lines));
         }
         catch { }
     }
-    // "Everyone" picked, here or in Roblarx's own Activity log? Otherwise only your bell people are written down
-    static bool LogsEveryone(Dictionary<string, object> cfg) { return Pref("activityEveryone", false) || On(cfg, "everyone", false); }
     static string SubText(Dictionary<string, object> c) { string s = Convert.ToString(c["sub"]); return s != "" ? "Sub-place: " + s : (bool)c["moved"] ? "Main Game" : ""; }
-    // Got on and went from the main place straight to the AFK world: their "joined" from a moment ago goes
-    static void NeverMind(string id, string universe)
-    {
-        Locked(() =>
-        {
-            if (!File.Exists(P("activity.jsonl"))) return; var all = File.ReadAllLines(P("activity.jsonl"));
-            for (int i = all.Length - 1; i >= 0; i--)
-            {
-                Dictionary<string, object> d; try { d = Json.Deserialize<Dictionary<string, object>>(all[i]); } catch { continue; }
-                if (Convert.ToString(d["id"]) != id) continue; object k;
-                if (Now() - Convert.ToInt64(d["t"]) > 60000 || !d.TryGetValue("k", out k) || Convert.ToString(k) != universe || d.ContainsKey("sub")) return;
-                File.WriteAllLines(P("activity.jsonl"), all.Where((l, n) => n != i)); return;
-            }
-        });
-    }
-    static bool GotOnSince(string id, long since) // does the log say they got on after that?
-    {
-        try { foreach (var l in File.ReadAllLines(P("activity.jsonl")).Reverse()) { var d = Json.Deserialize<Dictionary<string, object>>(l); if (Convert.ToString(d["id"]) != id) continue; string w = Convert.ToString(d["what"]); return Convert.ToInt64(d["t"]) > since && (w == "is online" || w == "is in Roblox Studio"); } } catch { }
-        return false;
-    }
-    static bool LastWasPlaying(string id, string universe) // is the last thing in the log that they were really playing this game?
-    {
-        try { foreach (var l in File.ReadAllLines(P("activity.jsonl")).Reverse()) { var d = Json.Deserialize<Dictionary<string, object>>(l); if (Convert.ToString(d["id"]) != id) continue; object k; return d.TryGetValue("k", out k) && Convert.ToString(k) == universe && !(d.ContainsKey("sub") && IsAfk(Convert.ToString(d["sub"]))); } } catch { }
-        return false;
-    }
     static bool InMainPlace(Dictionary<string, object> c) { return Convert.ToString(c["sub"]) == ""; } // the game's main place
-    // They only dropped out for a moment: the "left their game" / "went offline" from the last 10 minutes is removed again
-    static void TakeBack(string id, bool onlyOffline, long since = 0) // since = everything from then on
+    static bool InPlace(Dictionary<string, object> row, string universe, string sub) { object k, s; Func<string, string> plain = x => x == "Main Game" ? "" : x; return row != null && row.ContainsKey("game") && (row.TryGetValue("k", out k) ? Convert.ToString(k) : "") == universe && plain(row.TryGetValue("sub", out s) ? Convert.ToString(s) : "") == plain(sub); }
+    // Roblox shows people as gone for a few seconds while they switch servers or places: that's not leaving, so back within 20 seconds
+    // takes that line out again (blink). Everything else stays in the log, always. Gives their last line. Roblarx has the same rule (core/logic.js, addActivity)
+    const long Blink = 20000;
+    static Dictionary<string, object> Settle(string id, bool back, out bool blink)
     {
+        Dictionary<string, object> last = null; bool cut = false;
         Locked(() =>
         {
             if (!File.Exists(P("activity.jsonl"))) return;
-            var all = File.ReadAllLines(P("activity.jsonl")).ToList(); bool cut = false;
+            var all = File.ReadAllLines(P("activity.jsonl")).ToList();
             for (int i = all.Count - 1; i >= 0; i--)
             {
-                Dictionary<string, object> d; try { d = Json.Deserialize<Dictionary<string, object>>(all[i]); } catch { continue; }
-                if (Now() - Convert.ToInt64(d["t"]) > Return) break; if (Convert.ToString(d["id"]) != id) continue;
-                if (since > 0) { object w; long held = d.TryGetValue("wait", out w) ? Convert.ToInt64(w) : 0; if (Convert.ToInt64(d["t"]) >= since && !(held > 0 && d.ContainsKey("game") && Now() - Convert.ToInt64(d["t"]) >= held) && !(d.ContainsKey("sub") && !Convert.ToString(d["sub"]).StartsWith("Main "))) { all.RemoveAt(i); cut = true; } continue; } // another real sub-place in between stays
-                if (d.ContainsKey("game")) { if (onlyOffline) continue; break; }
-                if (!onlyOffline || Convert.ToString(d["what"]) == "went offline") { all.RemoveAt(i); cut = true; }
+                Dictionary<string, object> d; try { d = Json.Deserialize<Dictionary<string, object>>(all[i]); if (Convert.ToString(d["id"]) != id) continue; } catch { continue; }
+                string what = Convert.ToString(d["what"]); if (back && (what == "went offline" || what == "left their game") && Now() - Convert.ToInt64(d["t"]) < Blink) { all.RemoveAt(i); cut = true; continue; }
+                last = d; break;
             }
             if (cut) File.WriteAllLines(P("activity.jsonl"), all);
         });
+        blink = cut; return last;
     }
     // The helper and the link to the browser both write this file: one at a time
     static void Locked(Action go, string what = "activity")
@@ -299,6 +270,13 @@ static class Helper
         }
     }
     // "Delete stats after N days" (0 = indefinite, with a size cap so it can never fill the disk). You can set it here or in
+    // "Games only": no notification for someone who is just online (the log shows everything). The same as "Comes online" off in Roblarx
+    public static bool GamesOnly
+    {
+        get { MoveGamesOnly(); double mine = PrefNum("onlineNew", -1); var cfg = Config(); return mine >= 0 ? mine == 0 : cfg != null && !On(cfg, "online", true); }
+        set { SetPref("onlineNew", value ? 0 : 1); var cfg = Config(); if (cfg != null) { cfg["online"] = !value; Save(P("config.json"), Json.Serialize(cfg)); } }
+    }
+    static void MoveGamesOnly() { if (Config() != null && Pref("activityGamesOnly", false)) { SetPref("activityGamesOnly", false); GamesOnly = true; } } // it used to hide lines in the log: whoever had it on keeps it on
     // "Switches sub-places" in Roblarx, the same switch here: works at once, and waits in "subplacesNew" until Roblarx has taken it over
     public static bool Subplaces
     {
@@ -371,40 +349,28 @@ static class Helper
             if (keep.Count != all.Length) File.WriteAllLines(P("activity.jsonl"), keep);
         });
     }
-    // What the list shows: entries from older versions that were only AFK worlds (or their rejoins) are left out. Nothing is deleted
-    static List<Dictionary<string, object>> WithoutAfk(List<Dictionary<string, object>> list) // oldest first
+    // What the list shows: everything, AFK too. Only a line from an older version that says where they already were is left out. Nothing is deleted
+    static List<Dictionary<string, object>> LogLines(List<Dictionary<string, object>> list) // oldest first
     {
-        var game = new Dictionary<string, Dictionary<string, object>>(); var off = new Dictionary<string, Dictionary<string, object>>(); var hide = new HashSet<Dictionary<string, object>>();
-        Func<Dictionary<string, object>, string, string> get = (d, k) => { object v; return d != null && d.TryGetValue(k, out v) && v != null ? Convert.ToString(v) : ""; }; Func<Dictionary<string, object>, long> at = d => Convert.ToInt64(d["t"]);
+        var last = new Dictionary<string, Dictionary<string, object>>(); var show = new List<Dictionary<string, object>>(); Func<Dictionary<string, object>, string, string> get = (d, k) => { object v; return d.TryGetValue(k, out v) && v != null ? Convert.ToString(v) : ""; };
         foreach (var e in list)
         {
-            long hold; if (long.TryParse(get(e, "wait"), out hold) && Now() - at(e) < hold) { hide.Add(e); continue; } // maybe only an AFK rejoin: wait and see
-            string id = get(e, "id"), sub = get(e, "sub"); Dictionary<string, object> last, o; game.TryGetValue(id, out last); off.TryGetValue(id, out o);
-            if (!e.ContainsKey("game")) // straight after being AFK: they left or went offline without doing anything
-            {
-                string what = get(e, "what"); bool gone = what == "went offline" || what == "left their game";
-                if ((what == "went offline" && get(e, "wait") != "") || (gone && last != null && (IsAfk(get(last, "sub")) || IsAfkGame(get(last, "game"))) && (o == null || at(o) <= at(last)))) hide.Add(e);
-                off[id] = e; continue;
-            }
-            if (o != null && last != null && at(o) <= at(last)) o = null;
-            bool same = last != null && get(last, "k") == get(e, "k"), again = same && sub == get(last, "sub") && (o == null || at(e) - at(o) < Return), blip = last == null && o != null && at(e) - at(o) < 15000;
-            if (IsAfk(sub) || IsAfkGame(get(e, "game")) || again || blip) { hide.Add(e); if (o != null && at(e) - at(o) < Return) hide.Add(o); }
-            game[id] = e;
+            string id = get(e, "id"), sub = get(e, "sub"); Dictionary<string, object> was; last.TryGetValue(id, out was); last[id] = e;
+            if (!e.ContainsKey("game") || IsAfk(sub) || IsAfkGame(get(e, "game")) || !InPlace(was, get(e, "k"), sub)) show.Add(e);
         }
-        return hide.Count == 0 ? list : list.Where(e => !hide.Contains(e)).ToList();
+        return show;
     }
     static int TakeActivity(object rows)
     {
         var list = rows as System.Collections.ArrayList; if (list == null || list.Count == 0) return 0;
         Locked(() =>
         {
-            Func<Dictionary<string, object>, string> key = d => Convert.ToString(d["id"]) + "|" + (d.ContainsKey("game") ? "game " + Convert.ToString(d["game"]) : Convert.ToString(d["what"]));
+            Func<Dictionary<string, object>, string> key = d => Convert.ToString(d["id"]) + "|" + (d.ContainsKey("game") ? "game " + Convert.ToString(d["game"]) + (d.ContainsKey("sub") && Convert.ToString(d["sub"]) != "Main Game" ? "|" + d["sub"] : "") : Convert.ToString(d["what"]));
             var have = new Dictionary<string, List<long>>();
             if (File.Exists(P("activity.jsonl"))) foreach (var l in File.ReadLines(P("activity.jsonl"))) try { var d = Json.Deserialize<Dictionary<string, object>>(l); List<long> at; if (!have.TryGetValue(key(d), out at)) have[key(d)] = at = new List<long>(); at.Add(Convert.ToInt64(d["t"])); } catch { }
-            var add = new List<string>(); var cfg = Config(); bool everyone = LogsEveryone(cfg); var bells = new HashSet<string>(Ids(cfg, "picked"));
-            foreach (var o in list)
+            var add = new List<string>();             foreach (var o in list)
             {
-                var d = o as Dictionary<string, object>; if (d == null || !d.ContainsKey("id") || !d.ContainsKey("t") || !d.ContainsKey("what") || !d.ContainsKey("name") || (!everyone && !bells.Contains(Convert.ToString(d["id"])))) continue;
+                var d = o as Dictionary<string, object>; if (d == null || !d.ContainsKey("id") || !d.ContainsKey("t") || !d.ContainsKey("what") || !d.ContainsKey("name")) continue;
                 long t = Convert.ToInt64(d["t"]); List<long> at; if (!have.TryGetValue(key(d), out at)) have[key(d)] = at = new List<long>();
                 if (at.Any(x => Math.Abs(x - t) < 15000)) continue;
                 at.Add(t); add.Add(Json.Serialize(d));
@@ -435,7 +401,7 @@ static class Helper
             catch { }
             list.AddRange(read.Where(d => Convert.ToInt64(d["t"]) >= from));
         }
-        return WithoutAfk(list.OrderBy(d => Convert.ToInt64(d["t"])).ToList()).AsEnumerable().Reverse().ToList();
+        return LogLines(list.OrderBy(d => Convert.ToInt64(d["t"])).ToList()).AsEnumerable().Reverse().ToList();
     }
     // A friend who was already in the server this person just joined (for "Kai joined Ari in <game>"), or null
     static string HostOf(string id, Dictionary<string, string> before, Dictionary<string, object> cfg)
@@ -700,7 +666,7 @@ static class Helper
                 bool fromAfk = wasType == "2" ? IsAfk(wasSub) : lg != null && lg.Length > 2 && IsAfk(lg[2]) && Now() - long.Parse(lg[1]) < Return;
                 bool onlyAfk = type == "2" && (IsAfk(sub) || (sub == "" && lg != null && lg[0] == uni && lg.Length > 2 && IsAfk(lg[2])));
                 bool quiet = (hop && !moved) || (back && !moved) || afkSince > 0 || (blip && type == "1");
-                changed.Add(new Dictionary<string, object> { { "t", Now() }, { "prev", prev }, { "id", id }, { "p", f("userPresenceType") }, { "k", f("universeId") }, { "g", f("gameId") }, { "n", f("lastLocation") }, { "pl", f("rootPlaceId") }, { "first", was == null }, { "pp", named != "" ? f("placeId") : "" }, { "sub", named == NoName ? "" : named }, { "isAfk", type == "2" && IsAfk(sub) }, { "fromAfk", fromAfk }, { "idle", type == "0" && wasType != "2" && wasType != "0" && lg != null && lg.Length > 2 && IsAfk(lg[2]) ? long.Parse(lg[1]) : 0L }, // idle = the last thing they did was being AFK, until then
+                changed.Add(new Dictionary<string, object> { { "t", Now() }, { "prev", prev }, { "id", id }, { "p", f("userPresenceType") }, { "k", f("universeId") }, { "g", f("gameId") }, { "n", f("lastLocation") }, { "pl", f("rootPlaceId") }, { "first", was == null }, { "pp", named != "" ? f("placeId") : "" }, { "sub", named == NoName ? "" : named }, { "isAfk", type == "2" && IsAfk(sub) }, { "fromAfk", fromAfk },
                      { "leftGame", wasType == "2" && !hop && !IsAfk(wasSub) }, { "moved", moved }, { "hop", hop }, { "quiet", quiet }, { "back", back }, { "afk", onlyAfk }, { "afkSince", afkSince } });
             }
         }
@@ -779,6 +745,28 @@ static class Helper
     }
     // The helper shows every notification, also while the browser is open (off unless turned on; needs "Windows notifications")
     static bool SendsAll { get { return Pref("overrideBrowser", false) && Pref("notify", true); } }
+    // Is Roblox on this PC? Windows knows which program opens Roblox's Join links. true / false, or null when it can't be told for sure
+    static bool? HasRoblox(params string[] links)
+    {
+        try
+        {
+            bool unsure = false;
+            foreach (var link in links) using (var k = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(link))
+            {
+                if (k == null) continue;
+                using (var c = k.OpenSubKey(@"shell\open\command")) { bool? there = ProgramThere(c == null ? "" : Convert.ToString(c.GetValue(""))); if (there == true) return true; if (there == null) unsure = true; }
+            }
+            using (var store = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages")) // the one from the Microsoft Store
+                if (store != null && store.GetSubKeyNames().Any(n => n.StartsWith("ROBLOXCORPORATION.ROBLOX", StringComparison.OrdinalIgnoreCase))) return true;
+            return unsure ? null : (bool?)false;
+        }
+        catch { return null; }
+    }
+    static bool? ProgramThere(string command)
+    {
+        var m = Regex.Match(command ?? "", "^\\s*(?:\"([^\"]+)\"|(.+?\\.exe))", RegexOptions.IgnoreCase); if (!m.Success) return null;
+        return File.Exists(Environment.ExpandEnvironmentVariables(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value));
+    }
     static Dictionary<string, object> Answer(Dictionary<string, object> msg)
     {
         Directory.CreateDirectory(Dir);
@@ -792,14 +780,17 @@ static class Helper
         if (Convert.ToString(ty) == "prefs") // the same switch, flipped in Roblarx (Settings > Notifications)
         {
             object want; if (msg.TryGetValue("overrideBrowser", out want) && want is bool) { SetPref("overrideBrowser", want); if ((bool)want) SetPref("notify", true); }
-            return new Dictionary<string, object> { { "notifies", SendsAll } };
+            var now = new Dictionary<string, object> { { "notifies", SendsAll } };
+            if (msg.ContainsKey("roblox")) now["roblox"] = HasRoblox("roblox", "roblox-player"); // asked right after a Join. An older launcher just leaves it out
+            return now;
         }
-        object cfg, rows, kd; double newDays = PrefNum("keepDaysNew", -1);
+        MoveGamesOnly(); object cfg, rows, kd; double newDays = PrefNum("keepDaysNew", -1);
         if (msg.TryGetValue("config", out cfg) && cfg != null)
         {
             var c = cfg as Dictionary<string, object>;
             if (newDays >= 0 && c != null && c.TryGetValue("keepDays", out kd) && kd != null && Convert.ToInt32(kd) == (int)newDays) { newDays = -1; } // Roblarx has it now
             else if (newDays >= 0 && c != null) c["keepDays"] = (int)newDays;
+            double onl = PrefNum("onlineNew", -1); if (onl >= 0 && c != null) { if (On(c, "online", true) == (onl == 1)) SetPref("onlineNew", -1); else c["online"] = onl == 1; }
             double sub = PrefNum("subplacesNew", -1); if (sub >= 0 && c != null) { if (On(c, "subplaces", false) == (sub == 1)) SetPref("subplacesNew", -1); else c["subplaces"] = sub == 1; } // taken over / not yet
             Save(P("config.json"), Json.Serialize(cfg)); if (newDays < 0 && PrefNum("keepDaysNew", -1) >= 0) SetPref("keepDaysNew", -1);
         }
@@ -819,6 +810,7 @@ static class Helper
             if (acks) { batch = Now() + "-" + events.Count; File.WriteAllText(note, batch); } else File.Delete(taking); // an older Roblarx can't say "got it"
         }, "events");
         Dictionary<string, object> st = null; try { st = Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(P("status.json"))); } catch { }
-        return new Dictionary<string, object> { { "events", events }, { "batch", batch }, { "clocks", Clocks() }, { "subplaces", PrefNum("subplacesNew", -1) }, { "loggedIn", HasLogin }, { "status", st }, { "version", Build.AppVersion }, { "paused", File.Exists(P("paused")) }, { "took", took }, { "notifies", SendsAll }, { "everyone", Pref("activityEveryone", false) }, { "keepDays", newDays } };
+        UpdatesForHelper(); // also for whoever was logged in before this existed
+        return new Dictionary<string, object> { { "events", events }, { "batch", batch }, { "clocks", Clocks() }, { "subplaces", PrefNum("subplacesNew", -1) }, { "online", PrefNum("onlineNew", -1) }, { "loggedIn", HasLogin }, { "status", st }, { "version", Build.AppVersion }, { "paused", File.Exists(P("paused")) }, { "took", took }, { "notifies", SendsAll }, { "everyone", true }, { "keepDays", newDays } };
     }
 }

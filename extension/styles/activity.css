@@ -1,0 +1,367 @@
+
+.rxsv{--base:var(--rx-bg);--box:var(--rx-surface);--line:var(--rx-border);--txt:var(--rx-text);--dim:var(--rx-muted);--blue:var(--rx-accent);background:var(--base);color:var(--txt);padding:16px;border-radius:16px;font:14px/1.45 "Segoe UI",sans-serif;container-type:inline-size;font-variant-numeric:proportional-nums}
+.rxsv *{box-sizing:border-box}
+.rxsv [hidden]{display:none}
+.rxsv header,.rxsv nav,.rxsv .flex,.rxsv .line{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.rxsv header,.rxsv .line{justify-content:space-between}
+.rxsv header{font-size:13px;color:var(--dim);padding-bottom:12px}
+.rxsv time{color:var(--txt);font-weight:600}
+.rxsv nav{gap:0;border-bottom:1px solid var(--line);margin-bottom:16px}
+.rxsv nav>*{text-align:center;flex:1;min-width:max-content;padding:10px 7px;color:var(--dim)}
+.rxsv button,.rxsv input,.rxsv select{font:600 13px "Segoe UI",sans-serif;color:inherit;border:1px solid var(--line);background:var(--box);border-radius:9px;padding:9px 12px;max-width:100%}
+.rxsv nav button{background:transparent;border:0;border-bottom:3px solid transparent;border-radius:0}
+.rxsv nav button[aria-pressed=true]{color:var(--blue);border-color:var(--blue)}
+.rxsv button:hover{filter:brightness(1.18)}
+.rxsv .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(172px,100%),1fr));gap:10px;margin-top:14px}
+.rxsv article,.rxsv aside{background:var(--box);border:1px solid var(--line);border-radius:14px;padding:13px;min-width:0}
+.rxsv small,.rxsv dt{color:var(--dim);font-size:12px}
+.rxsv .cards .line{margin:7px 0}
+.rxsv .join{display:block;text-align:center;text-decoration:none;border-radius:9px;background:var(--rx-accent);color:var(--rx-on-accent);padding:9px;width:100%;border:0;margin-top:12px}
+.rxsv .avatars{display:flex;padding:5px 0 9px}
+.rxsv .avatars span{width:34px;height:34px;border:2px solid var(--box);border-radius:50%;margin-right:-5px;display:grid;place-items:center;background:var(--line);font-size:12px;font-weight:600}
+.rxsv .avatars i{display:block;height:100%;width:100%;border-radius:50%;background:radial-gradient(circle at 50% 38%,var(--box) 0 21%,transparent 23%),radial-gradient(ellipse at 50% 110%,var(--box) 0 40%,transparent 42%),var(--av)}
+.rxsv .meter{height:4px;border-radius:9px;background:var(--line);margin:10px 0}
+.rxsv .meter div{height:100%;border-radius:9px;background:var(--blue)}
+.rxsv aside{max-width:340px;margin:18px auto;box-shadow:0 15px 34px #0002}
+.rxsv .location{margin-bottom:12px;display:flex;align-items:center;gap:7px;min-height:26px;font-weight:650}
+.rxsv .location svg{color:var(--blue);flex:none}
+.rxsv .location em{margin-left:auto;font-weight:600;font-size:11px;color:light-dark(#096149,#75e2be);font-style:normal}
+.rxsv .location.wait,.rxsv .location.missing{color:var(--dim)}
+.rxsv .location.missing svg{color:var(--dim)}
+.rxsv .refresh{color:var(--blue)}
+.rxsv .status{font-size:12px;color:var(--dim);margin:10px 0}
+.rxsv .game{padding:12px 0}
+.rxsv aside .location{padding:12px 10px;background:var(--base);border-radius:10px}
+.rxsv aside dl{border:0;margin:14px 0;padding:0}
+.rxsv .grid article{display:flex;flex-direction:column}
+.rxsv .grid .join{margin-top:12px}
+.rxsv .cards .grid{grid-template-columns:1fr}
+.rxsv .identity{min-width:0}
+.rxsv .location{align-items:flex-start;margin-bottom:10px;gap:8px}
+.rxsv .location svg{margin-top:2px}
+.rxsv .location strong{font-size:16px;display:block;line-height:1.35}
+.rxsv .location small{display:block;font-weight:400;margin-top:2px;font-size:13px}
+.rxsv .location em{font-size:12px;white-space:nowrap;margin-left:6px}
+.rxsv .idline{font:11px/1.45 "Segoe UI",sans-serif;color:var(--dim);overflow-wrap:anywhere}
+.rxsv .identifier{font:11px/1.45 Consolas,monospace;user-select:all}
+.rxsv .cards .location{margin:0}
+.rxsv .value{min-width:0;overflow-wrap:anywhere}
+.rxsv .value button{padding:3px 5px;border:none;color:var(--blue);text-decoration:underline}
+.rxsv .metrics{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 8px;font-size:13px;align-items:center}
+.rxsv .metrics span{text-align:right}
+.rxsv .latest{font-size:11px;font-weight:600;color:light-dark(#125c48,#84e3c2);background:light-dark(#dcf3eb,#193b35);padding:2px 6px;border-radius:6px;margin-left:5px}
+.rxsv .meter{margin:7px 0 0}
+.rxsv .avatars{padding:0 0 5px}
+.rxsv .cards .grid .join{margin-top:0}
+.rxsv .card-foot{display:flex;flex-direction:column;gap:10px}
+.rxsv .toolbar,.rxsv .controls{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.rxsv .toolbar b{display:block;font-size:17px}
+.rxsv .toolbar .status{display:block;margin:2px 0}
+.rxsv aside{max-width:394px;padding:18px}
+.rxsv aside .identity{padding:12px;background:var(--base);border-radius:10px}
+.rxsv aside .location{padding:0}
+.rxsv aside .idline{border-top:1px solid var(--line);padding:10px 0}
+.rxsv aside dl{border-top:1px solid var(--line);padding-top:12px}
+@container(max-width:640px){
+ .rxsv .identity{grid-column:1/-1}
+ .rxsv .card-foot{min-width:0}
+}
+@container(max-width:410px){
+ .rxsv .card-foot{display:grid;grid-template-columns:1fr}
+ .rxsv .controls{width:100%}
+ .rxsv .controls select{min-width:0;flex:1}
+}
+.rxsv .place .tile{display:grid}
+@container(max-width:390px){.rxsv nav>*{font-size:12px;padding-inline:3px}.rxsv .line select{flex:1;min-width:110px}}
+.rxsv aside strong{font-size:18px}
+.rxsv dl{display:grid;grid-template-columns:auto 1fr;gap:10px 18px;border-top:1px solid var(--line);padding-top:14px}
+.rxsv dd{margin:0;text-align:right;overflow-wrap:anywhere}
+.rxsv .tile{aspect-ratio:1.8;border-radius:10px;display:grid;place-items:center;background:linear-gradient(130deg,var(--tone),#1b2042);margin-bottom:10px}
+.rxsv input{flex:1;min-width:130px}
+.rxsv .place{overflow-wrap:anywhere}
+.rxsv .place small{display:block;margin-top:4px}
+@media(pointer:coarse){.rxsv button{min-height:44px}}
+
+.rxsv [hidden],.rxsv-native{display:none!important}
+.rxsv{width:100%;clear:both;margin:12px 0;text-align:left}
+.rxsv .identity strong{overflow-wrap:anywhere}
+.rxsv .rxpin{display:inline-block;flex:none;width:12px;height:12px;margin:4px 4px 0 0;border:2px solid var(--blue);border-radius:50% 50% 50% 0;transform:rotate(-45deg)}
+.rxsv .grid{margin-bottom:12px}
+.rxsv button,.rxsv-tab{cursor:pointer}
+.rxsv .place{color:inherit;text-decoration:none}
+.rxsv .tile strong{font-size:36px;color:white}
+.rxsv-tab{border:none;padding:10px 13px;flex:1 1 auto;white-space:nowrap;color:inherit;background:transparent;font-weight:600}
+.rxsv-tab[aria-pressed=true]{box-shadow:inset 0 -3px var(--rx-accent)}
+.rxsv.rxdetail{padding:12px}
+.rxsv .identifier{overflow-wrap:anywhere}
+.roblarx-join-box .roblarx-join-info.rxsv{display:block;margin-top:9px;padding:0;background:none;border:0;border-radius:0;container-type:normal;font-size:14px;line-height:20px;color:var(--rx-muted)}
+.roblarx-join-info .rx-facts{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 16px}
+.roblarx-join-info .rx-facts>span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.roblarx-join-info :is(.rx-rating,.rx-age){font-size:14px}
+.roblarx-join-info :is(.rx-facts>span>b,.rx-ping b,.rx-age){color:var(--rx-text);font-family:Arial,sans-serif;font-weight:700;letter-spacing:-.035em;font-variant-numeric:proportional-nums}
+.roblarx-join-info .rx-region{justify-content:center}
+.roblarx-join-info .idline{margin:5px -14px 0;padding:0;border:0;font-size:11px;line-height:16px;text-align:center;color:var(--rx-muted);white-space:nowrap}
+.roblarx-join-info .idline .identifier{color:inherit;font-size:11px;letter-spacing:-.015em}
+.roblarx-gc-time{font-variant-numeric:proportional-nums;overflow-wrap:anywhere}
+
+.rxplay-head{display:flex!important;align-items:flex-start!important;justify-content:space-between;flex-wrap:wrap;height:auto!important;gap:8px}
+.rxplay.roblarx-panel{color:var(--rx-text);font:14px/1.4 "Segoe UI",sans-serif;width:min(100% * min(1,var(--rx-play-size,1)),550px);min-width:0;max-width:100%;margin:0 0 22px auto;padding:0;container-type:inline-size;flex:0 1 550px}
+.rxplay.rxplay-inline{margin-top:calc(-1 * var(--rx-title-height) / var(--rx-play-size,1))}
+/* The size you drag it to in Customize layout (home-layout.js): everything in it, in the same proportions */
+.rxplay.roblarx-panel.rxplay-inline{max-width:calc(100% - 130px)} /* never over the Home title */
+.rxplay{zoom:var(--rx-play-size,1)}
+.rxplay-bar,.rxplay-actions,.rxplay-track{display:flex;align-items:center;gap:8px}
+.rxplay-bar{justify-content:space-between;flex-wrap:wrap;margin:0 22px 7px}
+.rxplay-bar strong{font-size:17px;font-weight:700}
+.rxplay-bar select{appearance:auto;width:150px;max-width:100%;height:32px;line-height:normal;padding:4px 8px;border:1px solid var(--rx-raised);border-radius:8px;font:600 13px "Segoe UI",sans-serif;background:var(--rx-surface);color:var(--rx-text);box-shadow:none;cursor:pointer}
+.rxplay-track{gap:4px}
+.rxplay-track>button{width:18px;flex:none;background:transparent;border:none;color:inherit;font-size:25px;padding:0 0 42px;cursor:pointer}
+.rxplay-track>button:disabled{opacity:.32;cursor:default}
+.rxplay-track.single>button{visibility:hidden}
+.rxplay-list{flex:1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;min-width:0}
+.rxplay-list article{position:relative;min-width:0}
+.rxplay-list a{display:block;color:inherit;text-decoration:none}
+.rxplay-list img{display:block;width:100%;height:auto;aspect-ratio:1;object-fit:cover;border-radius:10px;background:var(--rx-raised)}
+.rxplay .rxplay-list article small.rxplay-when{font-size:var(--rx-when,13px)}
+.rxplay .rxplay-list.rxplay-no-when small.rxplay-when{display:none!important}
+/* When you played: its own box as wide as the picture, the day in bold and the times under it */
+.rxplay .rxplay-list article small.rxplay-when{box-sizing:border-box;margin-top:6px;padding:5px 5px 6px;border:1px solid color-mix(in srgb,var(--rx-text) 11%,transparent);border-radius:8px;background:color-mix(in srgb,var(--rx-text) 7%,transparent);text-align:center;overflow:hidden}
+.rxplay-when span{display:block;line-height:17px;white-space:nowrap}
+.rxplay .rxplay-list article small.rxplay-when span:first-child{font-weight:700!important;color:var(--rx-text)!important}
+.rxplay .rxplay-list article small.rxplay-when span:last-child{-webkit-text-stroke:.3px currentColor}
+.rxplay-noart{display:grid;place-items:center;width:100%;aspect-ratio:1;border-radius:10px;background:var(--rx-raised);color:var(--rx-muted);font-size:34px;font-weight:700}
+.rxplay-list b{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;margin:4px 0 1px}
+.rxplay small{display:block;color:var(--rx-muted);font-size:13px;overflow-wrap:anywhere}
+.rxplay .rxplay-list article small{font-weight:400!important;color:var(--rx-muted)!important;text-shadow:none!important;-webkit-text-stroke:0!important}
+/* The time under a game: a touch bolder than the text around it. (This font only has normal and full bold) */
+.rxplay .rxplay-list article small.rxplay-time{-webkit-text-stroke:.35px currentColor!important}
+.rxplay .rxplay-time{display:flex;align-items:center;gap:5px;font-size:13px;line-height:18px}
+.rxplay .rxplay-time svg{stroke:currentColor;stroke-width:1.8}
+.rxplay article>a+small.rxplay-time::before,.rxplay .rxplay-time::after{content:none!important;display:none!important}
+.rxplay-time svg,.rxplay-empty svg{display:block;width:16px;height:16px;flex:none;fill:none;stroke:var(--rx-muted);stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round}
+.rxplay-empty{grid-column:1/-1;text-align:center;padding:16px 10px 18px;border-radius:12px;background:color-mix(in srgb,var(--rx-surface) 55%,transparent);border:1px solid var(--rx-surface)}
+.rxplay-empty svg{margin:0 auto 6px;width:36px;height:36px;padding:6px;border-radius:50%;background:color-mix(in srgb,var(--rx-accent) 22%,transparent);stroke:color-mix(in srgb,var(--rx-accent) 52%,var(--rx-text))}
+.rxplay-empty strong{display:block;font-size:16px}
+.rxplay-empty small{margin-top:4px;text-wrap:balance}
+.rxplay-list>small{grid-column:1/-1}
+.rxplay-actions{position:absolute;top:0;left:0;right:0;aspect-ratio:1;align-items:end;padding:5px;gap:4px;opacity:0;pointer-events:none}
+.rxplay article:hover .rxplay-actions,.rxplay article:focus-within .rxplay-actions{opacity:1}
+.rxplay article:hover .rxplay-actions a,.rxplay article:focus-within .rxplay-actions a{pointer-events:auto}
+.rxplay-actions a{padding:6px 3px;background:var(--rx-accent);color:var(--rx-on-accent);font:600 12px/16px "Segoe UI",sans-serif;border-radius:7px;text-align:center}
+.rxplay-actions .roblarx-play-join{flex:1}
+.rxplay-private{width:28px}
+.rxplay-actions .rxplay-private{display:grid;place-items:center;position:relative;background:var(--rx-raised);color:var(--rx-text);width:32px;flex:none}
+.rxplay-actions .rxplay-private::before,.rxplay-actions .rxplay-private::after,.rxplay-actions .roblarx-play-join::before,.rxplay-actions .roblarx-play-join::after{content:none!important;display:none!important}
+.rxplay-actions .rxplay-private svg{display:block;width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.rxplay-actions .roblarx-play-join span{display:block;line-height:16px!important;margin:0!important;padding:0!important;font:inherit;color:inherit;pointer-events:none}
+.rxquick-relative{position:relative!important}
+.rxquick>.rxplay-actions,.rxsv .tile>.rxplay-actions{display:flex;position:absolute;inset:auto 4px 4px;align-items:stretch;aspect-ratio:auto;gap:5px;padding:0;z-index:3}
+.rxquick>.rxplay-actions{bottom:auto;right:auto;height:31px;box-sizing:border-box}
+.rxquick>.rxplay-actions[hidden]{display:none}
+.rxplay-actions a.roblarx-play-join,.rxplay-actions a.rxplay-private{display:flex!important;align-items:center!important;justify-content:center!important;flex-direction:row!important;position:relative!important;box-sizing:border-box;min-width:0;height:31px;padding:0 2px;font:600 13px/1 "Segoe UI",sans-serif;color:var(--rx-on-accent);text-decoration:none;border-radius:7px}
+.rxplay-actions a.roblarx-play-join{background:var(--rx-accent)}
+.rxplay-actions a.rxplay-private{color:var(--rx-text);background:var(--rx-raised);border:1px solid var(--rx-border)}
+.rxplay-actions a:is(:hover,:focus-visible){outline:2px solid var(--rx-text);outline-offset:-2px}
+.rxsv .place .tile{background:var(--rx-surface)}
+:is(.rxquick,.rxsv .place):is(:hover,:focus-within) .rxplay-actions{opacity:1}
+:is(.rxquick,.rxsv .place):is(:hover,:focus-within) .rxplay-actions a{pointer-events:auto}
+.rxsv .place .tile{position:relative;display:block;overflow:hidden;background:var(--line);aspect-ratio:1}
+.rxsv .place .tile>a,.rxsv .tile img:not([hidden]){width:100%;height:100%;display:block;object-fit:cover}
+.rxsv .place>a{display:block;overflow:visible!important;height:auto!important;white-space:normal;overflow-wrap:anywhere;color:inherit;text-decoration:none}
+.rxsv-tabs{display:flex!important;flex-flow:row nowrap!important;overflow:hidden!important;scrollbar-width:none;height:auto!important;gap:0!important}
+.rxsv-tabs::before,.rxsv-tabs::after{display:none!important}
+.rxsv-tabs>*{float:none!important;flex:1 1 0!important;width:auto!important;min-width:0!important;text-align:center;white-space:nowrap}
+.rxsv-tabs>.rxsv-tab{padding-inline:8px;font:inherit;font-weight:600;color:inherit}
+.rxsv-tabs:has(>.rxsv-tab[aria-pressed=true])>:not(.rxsv-tab),
+.rxsv-tabs:has(>.rxsv-tab[aria-pressed=true])>:not(.rxsv-tab) :is(a,.rbx-tab-heading,.rbx-tab-subtitle),
+.rxsv-tabs:has(>.rxsv-tab[aria-pressed=true])>:not(.rxsv-tab)::after,
+.rxsv-tabs:has(>.rxsv-tab[aria-pressed=true])>:not(.rxsv-tab) a::after{box-shadow:none!important;border-bottom-color:transparent!important;background-image:none!important}
+.rxsv .avatars:empty{display:none}
+.rxsv .avatars{justify-content:flex-start}
+.rxsv-tabs>*{align-content:center}
+@container(max-width:475px){.rxplay-list{grid-template-columns:repeat(2,minmax(0,1fr))}.rxplay-bar{margin-inline:0}}
+/* A friend's card with its own Join at the bottom: none on the picture, only the private servers lock in its corner */
+.roblarx-gamecard:has(.roblarx-gc-join) .rxplay-actions a.roblarx-play-join{display:none!important}
+.roblarx-gamecard:has(.roblarx-gc-join) .rxplay-actions{justify-content:flex-end}
+@media(hover:none){.rxplay-actions{opacity:1}.rxplay-actions a{pointer-events:auto}}
+#nav-robux-amount+.rx-usd{display:inline-block;margin-inline:4px 14px;color:#fff;font:500 14px/1.3 "Segoe UI",sans-serif;white-space:nowrap;vertical-align:middle}
+.rxsv,.rxplay,.rxplay *{box-sizing:border-box}
+.rxsv .location em{color:var(--rx-text);font-size:11px}
+.rxsv .metrics{font-variant-numeric:proportional-nums}
+.rxsv .grid .join{font-weight:600}
+.rxsv input,.rxsv select{color:var(--rx-text)}
+.rxsv-covered{display:none!important}
+.rxsv .identity{display:grid;place-items:center;min-width:0}
+.rxsv .identity .location{display:block;text-align:center;width:100%;margin:0;overflow-wrap:anywhere}
+.rxsv .identity .rxpin{display:none}
+.rxsv .identity strong{display:block;font-size:16px;font-weight:650;line-height:1.35}
+.rxsv .identity small{margin:3px auto 0;line-height:1.4;text-wrap:balance}
+.rxsv .identity small:empty{display:none}
+.rxsv .identity .location em{display:block;width:fit-content;margin:6px auto 0;padding:1px 7px;border-radius:10px;color:var(--rx-text);background:var(--rx-raised);font-size:11px}
+.rxsv .identity .value{display:flex;flex-direction:column;align-items:center;min-width:0}
+.rxsv .identity strong,.rxsv .identity small{max-width:100%}
+.rxsv .idline{font-size:11px}
+.rxsv .cards{font-size:15px}
+.rxsv .cards .toolbar b{font-size:18px}
+.rxsv .cards button,.rxsv .cards select,.rxsv .cards .metrics,.rxsv .cards .location small{font-size:14px}
+.rxsv .cards .status,.rxsv .cards .metrics small{font-size:13px}
+.rxsv .cards .identity strong{font-size:17px}
+.rxsv .cards .identity .location em,.rxsv .cards .latest,.rxsv .cards .idline,.rxsv .cards .identifier{font-size:12px}
+.rxsv .cards{line-height:20.3px}
+.rxsv .cards .metrics,.rxsv .cards .location small{line-height:18.85px}
+.rxsv .cards .identity strong{line-height:21.6px}
+.rxsv .cards .identity .location em,.rxsv .cards .latest,.rxsv .cards .idline,.rxsv .cards .identifier{line-height:15.95px}
+.rxsv .cards .toolbar b{line-height:24.65px}
+.rxsv .cards button,.rxsv .cards select{line-height:17px}
+
+
+/* Keep numeric runs together in every server field, even under Roblox theme resets. */
+.rxsv :is(.cards article,.rxdetail),.rxsv.rxdetail,
+.rxsv :is(.cards article,dd,.idline) *,.rxsv .identifier,
+.roblarx-gamecard .roblarx-gc-time,.rxplay .rxplay-list small{
+ font-variant-numeric:proportional-nums!important;
+ font-feature-settings:"tnum" 0,"pnum" 1!important;
+ font-kerning:normal!important;
+}
+.rxsv .cards article :is(.metrics>span,.rx-ping b,.card-foot b,.avatars span,.identifier,[data-rx-start]),
+.rxsv.rxdetail :is(dd,dd span,.rx-ping b,.identifier),
+.roblarx-gamecard .roblarx-gc-time,.rxplay .rxplay-list small{
+ font-family:Arial,sans-serif!important;
+ letter-spacing:-.035em!important;
+ word-spacing:normal!important;
+}
+.rxsv .cards article .identifier,.rxsv.rxdetail .identifier{letter-spacing:-.015em!important}
+.rxsv .rx-older{color:var(--dim);font-size:12px;font-weight:600;margin-left:5px}
+/* Compact server browser. Keep semantic ping indicators separate from user accent colors. */
+.rxsv.roblarx-panel{font-family:inherit;background:transparent;padding:18px 0;border-radius:0}
+.rxsv .cards .grid article{display:grid;grid-template-columns:minmax(230px,36%) minmax(0,1fr);align-items:center;gap:12px 32px;padding:16px 20px 12px;border:1px solid color-mix(in srgb,var(--rx-border) 75%,transparent);border-radius:10px;background:color-mix(in srgb,var(--rx-surface) 86%,var(--rx-raised))}
+.rxsv .cards .grid article:has(.avatars:not(:empty)){min-height:196px}
+.rxsv .cards .card-foot{grid-column:2;grid-row:1/3;align-self:end;min-width:0}
+.rxsv .cards .idline{grid-column:1;grid-row:2;align-self:end;min-width:0;overflow-wrap:anywhere}
+.rxsv .cards .identifier{font-family:inherit;white-space:normal}
+.rxsv .rx-stats{display:grid;gap:10px;min-width:0}
+.rxsv .rx-region{display:flex;gap:6px;align-items:center;width:fit-content;max-width:100%;background:var(--rx-raised);padding:4px 8px;border-radius:6px;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.rxsv .rx-region svg{width:15px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8}
+.rxsv .rx-ping,.rxsv .rx-rating{display:inline-flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px}
+.rxsv .rx-rating{font-size:12px;color:var(--rx-text)}
+.rxsv .rx-rating:before{content:"";width:9px;height:9px;border-radius:50%;background:var(--signal);box-shadow:0 0 0 1px color-mix(in srgb,var(--rx-text) 30%,transparent)}
+.rxsv [data-level="Low"]{--signal:#26be78}
+.rxsv [data-level="Moderate"]{--signal:#e5ba22}
+.rxsv [data-level="High"]{--signal:#fa882b}
+.rxsv [data-level="Very High"]{--signal:#f25363}
+.rxsv .rx-ping b{white-space:nowrap;font-weight:600}
+.roblarx-join-box .roblarx-join-ping.rxsv{display:flex;align-items:center;justify-content:center;gap:7px;margin-top:9px;padding:0;background:none;border-radius:0;container-type:normal;font-size:14px;line-height:20px;text-align:center;color:var(--rx-muted)}
+.roblarx-join-ping .rx-rating{font-size:14px}
+.roblarx-join-ping .rx-ping b{color:var(--rx-text);font-family:Arial,sans-serif;letter-spacing:-.035em;font-variant-numeric:proportional-nums}
+.rxsv .cards .avatars{gap:9px;flex-wrap:wrap;padding:0;align-items:center}
+.rxsv .avatars img,.rxsv .avatars span{width:56px;height:56px;border-radius:50%;margin:0;background:var(--rx-raised);object-fit:cover;flex:none;font-size:14px}
+.rxsv .cards .grid .join{border-radius:8px;font-size:15px;padding:8px}
+.rxsv .cards .meter{height:4px}
+.rxsv .cards .toolbar b{font-size:20px}
+.rxsv .status:empty{display:none}
+.rxsv select,.rxsv input,.rxsv button{font-family:inherit;border-radius:8px}
+.rxsv .toolbar .refresh{color:var(--txt)}
+.rxsv .places .grid{grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));gap:18px 14px}
+.rxsv .place .tile{margin-bottom:6px}
+.rxsv .place small{color:var(--dim)}
+.rxsv-tabs>.rxsv-tab.roblarx-theme-auto[aria-pressed=true]{box-shadow:inset 0 -3px currentColor}
+@container(max-width:620px){
+ .rxsv .cards .grid article{grid-template-columns:minmax(0,1fr);gap:12px;padding:14px}
+ .rxsv .cards .card-foot,.rxsv .cards .idline{grid-column:1;grid-row:auto}
+ .rxsv .cards .avatars{gap:7px}
+ .rxsv .avatars img,.rxsv .avatars span{width:54px;height:54px}
+}
+
+/* Only the native public list is covered during loading. Keep private and friend sections. */
+html.rxsv-loading :is(#rbx-public-running-games,#rbx-public-game-server-item-container,.rbx-public-game-server-item-container,[data-testid=public-server-list]){display:none!important}
+.rxsv .cards{scroll-margin-top:84px}
+.rxsv .rx-pages{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;margin:12px 0}
+.rxsv .rx-pages :is(button,input){box-sizing:border-box;min-width:34px;height:34px;padding:0 10px;border-radius:8px;letter-spacing:-.025em;font-variant-numeric:proportional-nums}
+.rxsv .rx-pages button[aria-current=page]{background:var(--rx-accent);color:var(--rx-on-accent);border-color:transparent}
+.rxsv .rx-pages button:disabled{opacity:.5;cursor:default}
+.rxsv .rx-pages input{flex:0 0 56px;width:56px;padding-inline:6px;text-align:center}
+.rxsv .rx-pages small{color:var(--rx-muted);margin-inline:4px;white-space:nowrap}
+.rxsv .rx-age{font:inherit;letter-spacing:inherit;white-space:nowrap}
+
+/* Game cards: likes and players right under the title (Roblox pushes them to the bottom, which leaves a gap under short titles), friends below */
+.game-card-container:not(.featured-game-container) .game-card-link .game-card-info:not(.game-card-friend-info){margin-top:0!important;bottom:0!important}
+.game-card-container:not(.featured-game-container) .game-card-link .game-card-name{min-height:0!important}
+.game-card-link .game-card-friend-info{order:1;margin-top:4px!important}
+.game-card-link:has(.rx-card-stats){display:flex!important;flex-direction:column;height:auto!important;justify-content:flex-start}
+.game-card-link:has(.rx-card-stats) .game-card-friend-info{position:static!important;flex:none}
+.game-card-link .rx-card-stats{display:block!important;position:static!important;flex:none;min-height:20px;margin:0;white-space:nowrap}
+.game-card-link .rx-card-stats .info-label{letter-spacing:normal;font-variant-numeric:proportional-nums}
+.game-card-container:has(.rx-card-stats),.game-tile:has(.rx-card-stats),.game-tile-list:has(.rx-card-stats){height:auto!important}
+
+.game-card-container:has(.rx-card-friends) .game-card-link .game-card-info{display:none!important}
+.game-card-container:has(.rx-card-friends) .game-card-link{height:auto!important}
+.rx-friend-strip{display:flex;align-items:center;gap:1px;height:32px;max-width:100%;padding-block:3px}
+.rx-friend-strip .rx-face,.rx-friend-menu .rx-face,.rx-friend-more{box-sizing:border-box;height:24px;width:24px;display:grid;place-items:center;min-width:0;position:relative;border-radius:50%;overflow:hidden;background:var(--rx-raised);color:var(--rx-text);font:600 12px/1 Arial,sans-serif}
+.rx-face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.rx-friend-strip button.rx-friend-more{border:0;padding:0;background:var(--rx-accent);color:var(--rx-on-accent);cursor:pointer;flex:none;font-size:11px;width:auto;min-width:24px;padding-inline:3px}
+.rx-card-friends .rx-copy-stats{display:block;position:static;min-height:20px;margin:0}
+.rx-card-friends .rx-friend-strip{margin-top:1px}
+.rx-friend-menu{position:fixed;z-index:2147483600;box-sizing:border-box;width:min(195px,calc(100vw - 16px));max-height:min(310px,calc(100vh - 16px));overflow-y:auto;border-radius:12px;border:1px solid var(--rx-border);background:var(--rx-surface);color:var(--rx-text);padding:12px;box-shadow:0 6px 18px #0004;font:600 14px/1.3 "Segoe UI",sans-serif}
+.rx-friend-menu a{display:flex;gap:8px;align-items:center;padding:6px 2px;color:inherit;font-size:13px;border-radius:6px}
+.rx-friend-menu a:hover{background:var(--rx-raised)}
+.rx-friend-menu a>span:last-child{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rx-friend-menu .rx-face{flex:none}
+
+.rxsv .place.rx-private-place .tile{display:grid;place-items:center;background:var(--rx-surface);border:1px solid var(--rx-border);color:var(--rx-muted)}
+.rxsv .rx-private-place svg{width:36px;height:36px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+.rxsv .places>[role=status]:not(:empty){display:block;margin:10px 0;color:var(--rx-muted)}
+
+.rxsv .cards .card-foot{grid-template-columns:minmax(0,1fr)}
+.rxsv .cards .avatars{display:flex;flex-wrap:nowrap;gap:8px;min-width:0;width:100%}
+.rxsv .cards .avatars>.rx-more-players{display:grid;place-items:center;box-sizing:border-box;flex:0 0 var(--rx-face);width:var(--rx-face);height:var(--rx-face);padding:0;margin:0;border:0;border-radius:50%;background:var(--rx-raised);color:var(--rx-text);font:600 14px/1 Arial,sans-serif;font-variant-numeric:proportional-nums;letter-spacing:-.02em!important;cursor:pointer}
+.rxsv .cards .avatars:empty{display:flex}
+.rxsv .cards .avatars.overflowing{justify-content:space-between}
+.rxsv .cards .avatars:not(:empty)>img{width:var(--rx-face);height:var(--rx-face);box-sizing:border-box}
+
+/* The Servers page takes the colors Roblox gives its own page, so it fits light, dark and the site theme by itself.
+   Without them (an older page) it keeps Roblarx's colors */
+.rxsv.roblarx-panel:not(.rxdetail){--o-surface:var(--rx-surface);--o-raised:var(--rx-raised);--o-border:var(--rx-border);--o-text:var(--rx-text);--o-muted:var(--rx-muted);--o-accent:var(--rx-accent);--o-on:var(--rx-on-accent);background:transparent;margin:0;padding:0}
+.rxsv.roblarx-panel:not(.rxdetail)>:is(.cards,.places){
+ --rx-surface:var(--color-shift-200,var(--o-surface));--rx-raised:var(--color-shift-300,var(--o-raised));--rx-border:var(--color-stroke-default,var(--o-border));
+ --rx-text:var(--color-content-emphasis,var(--o-text));--rx-muted:var(--color-content-muted,var(--o-muted));--rx-accent:var(--color-action-emphasis-background,var(--o-accent));--rx-on-accent:var(--color-action-emphasis-foreground,var(--o-on));
+ --box:var(--rx-surface);--line:var(--rx-border);--txt:var(--rx-text);--dim:var(--rx-muted);--blue:var(--rx-accent);color:var(--rx-text)}
+.rxsv.roblarx-panel :is(select,input,.controls button,.rx-pages button){background-color:var(--color-shift-200,var(--rx-surface));border-color:transparent;color:var(--rx-text)}
+.rxsv.roblarx-panel select option{background:var(--color-surface-100,var(--o-surface));color:var(--rx-text)}
+.rxsv .rx-pages button[aria-current=page]{background-color:var(--rx-accent);color:var(--rx-on-accent)}
+.rxsv .cards .toolbar b,.rx-fold .rx-fold-head>b{font-size:20px;line-height:28px;font-weight:700}
+.rxsv .cards .toolbar{margin-top:24px}
+/* Friend Servers and Private Servers: a title you can close */
+.rx-fold+.rx-fold,.rxsv-owned+.rxsv .toolbar{margin-top:20px}
+.rx-fold .rx-fold-head{display:flex;align-items:center;gap:10px;width:100%;margin-top:16px;padding:4px 0;border:0;border-radius:8px;background:transparent;color:inherit;text-align:left;cursor:pointer}
+.rx-fold .rx-fold-head:hover{filter:none}
+.rx-fold .rx-fold-head:disabled{cursor:default;opacity:1}
+.rx-fold .rx-peek:empty{display:none}
+.rx-fold .rx-peek{display:flex;padding-left:6px}
+.rx-fold .rx-peek img{width:28px;height:28px;margin-left:-6px;border-radius:50%;background:var(--color-surface-200,var(--o-raised))}
+.rx-fold .rx-act{margin-left:auto;color:var(--rx-muted);font-size:13px;font-weight:600}
+.rx-fold .rx-fold-head:not(:disabled)::after{content:"";width:8px;height:8px;margin:0 5px 0 4px;border:solid var(--rx-muted);border-width:2px 2px 0 0;transform:rotate(45deg);transition:transform .15s}
+.rx-fold .rx-fold-head[aria-expanded=true]::after{transform:translateY(-3px) rotate(135deg)}
+.rx-fold .grid{margin-top:8px}
+.rxsv-shut{display:none!important}
+.rxsv-owned :is(h1,h2,h3){font-size:0!important;min-height:0!important}
+/* One card for every list: two next to each other, no frame, like Roblox's own cards */
+.rxsv{container-type:inline-size}
+.rxsv .cards .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+.rxsv .cards .grid article{display:flex;flex-direction:column;align-items:stretch;gap:10px;min-height:0;padding:16px;border:0;border-radius:var(--radius-medium,8px);background:var(--color-shift-200,var(--o-surface))}
+.rxsv .cards .grid article:has(.avatars:not(:empty)){min-height:0}
+.rxsv .cards .grid article>.join{margin-top:auto;border-radius:var(--radius-medium,8px);display:flex;align-items:center;justify-content:center;height:38px;box-sizing:border-box;padding:0 9px;font-size:15px;line-height:20px;font-weight:600;border:0}
+.rxsv .cards .grid article>.join:disabled{background:var(--rx-raised);color:var(--rx-muted);cursor:default}
+.rxsv .cards .grid article>div>b{font-size:15px;font-weight:600}
+.rxsv .cards .meter{height:4px;margin-top:6px;background:var(--rx-raised)}
+.rxsv .cards .metrics{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;min-height:20px}
+.rxsv .cards .metrics .rx-metric{display:inline-flex;align-items:center;gap:6px;text-align:left}
+.rxsv .cards .rx-rating{font-size:13px}
+.rxsv .cards .idline{align-self:stretch;text-align:left;color:var(--rx-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rxsv .cards .avatars{gap:8px;flex-wrap:nowrap}
+.rxsv .avatars :is(img,span){background:var(--rx-raised)}
+.rxsv .rx-who{display:flex;align-items:center;gap:12px;min-width:0}
+.rxsv .rx-who b{min-width:0;font-size:16px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rxsv .rx-heads{display:flex;flex:none}
+.rxsv .rx-heads img{width:48px;height:48px;border-radius:50%;background:var(--color-surface-300,var(--o-raised))}
+.rxsv .rx-heads img+img{margin-left:-14px}
+@container(max-width:620px){.rxsv .cards .grid{grid-template-columns:minmax(0,1fr)}}

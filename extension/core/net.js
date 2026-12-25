@@ -54,6 +54,18 @@
         if (at < 0) line.push(job); else line.splice(at, 0, job);
         work();
     });
+    // What you're typing right now can't wait in the line. Same safe list and same 60 a minute, and it leaves the last 10 for the rest
+    const recent = () => sent.filter(t => Date.now() - t < 60_000).length;
+    const slowed = new Map(); // "slow down" on one of these pauses only that one: your friends don't wait because of a search
+    async function live(url) {
+        const path = url.split("?")[0], s = slowed.get(path) || { until: 0, next: 3000 }, later = ms => Object.assign(new Error("try again later"), { again: Math.max(500, ms) });
+        const until = Math.max(s.until, pauseUntil) - Date.now(); if (until > 0) throw later(until);
+        if (recent() >= 50) throw later(5000);
+        const res = await go(url, { credentials: "include", headers: { Accept: "application/json" } });
+        if (res.status === 429) { slowed.set(path, { until: Date.now() + s.next, next: Math.min(s.next * 2, 5 * 60_000) }); log("Roblox said slow down; pausing this lookup", s.next / 1000, "s"); throw later(s.next); }
+        if (!res.ok) throw new Error(`${res.status} ${url}`);
+        slowed.delete(path); return res.json();
+    }
     // Who's offline / online / in which game, 50 people per request
     async function presence(ids, first = false) { // first = someone just changed: ahead of the routine checks
         const out = {};
@@ -63,5 +75,5 @@
         }
         return out;
     }
-    root.RoblarxNet = { request, presence, pausedUntil: () => pauseUntil };
+    root.RoblarxNet = { request, live, recent, presence, pausedUntil: () => pauseUntil };
 })(typeof globalThis !== "undefined" ? globalThis : this);

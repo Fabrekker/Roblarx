@@ -24,7 +24,7 @@
             items.slice(0, 5).map(i => el("a", { class: "roblarx-alert-line", href: `https://www.roblox.com/users/${i.id}/profile` },
                 el("span", { class: "roblarx-alert-pic is-small" }, i.head ? el("img", { src: i.head, alt: "" }) : (i.name || "?").slice(0, 1).toUpperCase()),
                 el("span", { class: "roblarx-alert-what" }, el("b", { text: i.name }), " " + (i.text || L.alertText(i, i.name, i.withName)).slice(String(i.name).length + 1), L.subText(i) ? el("small", { class: "roblarx-alert-place", text: L.subText(i) }) : null),
-                el("span", { class: "roblarx-alert-when", text: new Date(i.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) }))),
+                el("span", { class: "roblarx-alert-when", text: L.clockText(i.at) }))),
             more > 0 ? el("div", { class: "roblarx-alert-sub", text: `+${more} more` }) : null);
         holder().prepend(card);
         setTimeout(() => card.isConnected && card.classList.add("is-gone"), 20000); setTimeout(() => card.remove(), 20300);
