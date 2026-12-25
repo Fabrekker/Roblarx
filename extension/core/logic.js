@@ -118,9 +118,14 @@
     // ---------- Who to check next ----------
     // The backup check never asks about everyone at once: the people you arranged and everyone who's on come first
     // (up to `first`), plus the next `turn` of the rest, so long lists get covered bit by bit.
+    // Pinned and belled friends always go first, whatever is looked up
+    L.pickedFirst = function (ids, ...picks) {
+        const all = ids.map(String), has = new Set(all), front = [...new Set(picks.flat().filter(Boolean).map(String).filter(id => has.has(id)))], inFront = new Set(front);
+        return front.concat(all.filter(id => !inFront.has(id)));
+    };
     L.checkBatch = function (friends, order, presence, from, first = 100, turn = 50) {
         const all = friends.map(f => String(f.id)), has = new Set(all);
-        const front = [...new Set([...(order || []).map(String).filter(id => has.has(id)), ...all.filter(id => L.presenceKind(presence[id]) !== "offline")])].slice(0, first);
+        const front = [...new Set([...(order || []).map(String).filter(id => has.has(id)), ...all.filter(id => L.presenceKind(presence[id]) !== "offline")])].slice(0, Math.max(first, (order || []).length)); // someone picked never waits for a turn
         const inFront = new Set(front);
         const rest = all.filter(id => !inFront.has(id));
         if (!rest.length) return { ids: front, next: 0 };

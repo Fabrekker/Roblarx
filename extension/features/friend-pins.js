@@ -6,7 +6,7 @@
     const isHome = () => /^\/(home)?\/?$/i.test(location.pathname);
     const isConnections = () => /\/users\/(\d+\/)?friends/i.test(location.pathname);
     const HEADING = /^(connections|friends)\s*(\([\d,]+\))?$/i;
-    const FRIENDS_FRESH_MS = 10 * 60_000;
+    const FRIENDS_FRESH_MS = 10 * 60_000, HEADS_MS = 15_000;
     // No picture yet: initials on a soft color picked from the user ID (always the same color for the same person)
     const INITIAL_COLORS = ["#7c6cff", "#26c3d9", "#ff8048", "#49c977", "#ff6aa0", "#c9a227", "#8b92a4"];
     const initialsColor = id => { const c = INITIAL_COLORS[Number(String(id).slice(-3)) % INITIAL_COLORS.length]; return `color:${c};background:${c}33`; };
@@ -21,6 +21,7 @@
         const st = { me: null, friends: [], heads: {}, presence: {}, order: [], alerts: [], play: {}, turn: 0, stopped: false };
         const cfg = () => R.settings.of("friendPins");
         const cleanups = [];
+        const picks = () => [...st.order, ...st.alerts]; // pinned, then belled: they always go first
         const orderKey = () => `order:${st.me.id}`;
         const friendsKey = () => `friends:${st.me.id}`;
         const playKey = () => `play:${st.me.id}`;
@@ -46,6 +47,24 @@
                 redraw();
             }
         }
+        // Someone changed their avatar: the new picture shows up by itself. Every 15 seconds while you're looking, everyone at once (100 people fit in one request). Over 300 friends:
+        // pinned, belled and online friends every time, the others take turns. The new picture is loaded first, so the old one stays until it's there
+        let headsAt = 0, headsTurn = 0, headsBusy = false;
+        async function refreshHeads() {
+            if (headsBusy || st.stopped || !st.me || !st.friends.length || document.visibilityState !== "visible" || Date.now() - headsAt < 5000) return; // 5 s: going back and forth between tabs doesn't ask every time
+            headsBusy = true; headsAt = Date.now();
+            try {
+                const b = L.checkBatch(st.friends, picks(), st.presence, headsTurn, 100, st.friends.length <= 300 ? 300 : 200), got = await R.api.headshots(b.ids); headsTurn = b.next;
+                const changed = Object.entries(got).filter(([id, url]) => url !== st.heads[id]); if (!changed.length) return;
+                const ready = (await Promise.all(changed.map(async ([id, url]) => { const i = new Image(); i.src = url; try { await i.decode(); return [id, url]; } catch { return null; } }))).filter(Boolean);
+                if (!ready.length || st.stopped) return;
+                const fresh = Object.fromEntries(ready); st.heads = { ...st.heads, ...fresh }; redraw(); R.updateGameFriends?.();
+                const saved = await R.store.get(friendsKey()); if (saved?.list) await R.store.set(friendsKey(), { ...saved, heads: { ...saved.heads, ...fresh } }); // the pop-up, the server list and notifications use these too
+            } catch { /* Roblox is busy: again next time */ } finally { headsBusy = false; }
+        }
+        const headsTimer = setInterval(refreshHeads, HEADS_MS), headsBack = () => { refreshHeads(); };
+        document.addEventListener("visibilitychange", headsBack);
+        cleanups.push(() => { clearInterval(headsTimer); document.removeEventListener("visibilitychange", headsBack); });
         // Only use current, directly reported in-game presence. Never infer from another player.
         const observed=new Map();
         const gameFriends=()=>{
@@ -63,7 +82,7 @@
         R.gameFriends=gameFriends;
         cleanups.push(()=>{if(R.gameFriends===gameFriends){delete R.gameFriends;R.updateGameFriends?.()}});
         async function refreshPresence(ids, kind) {
-            const want = ids || st.friends.map(f => f.id);
+            const want = L.pickedFirst(ids || st.friends.map(f => f.id), picks());
             if (!want.length) return;
             const now = await R.api.presence(want, kind === "live" && want.length <= 50);
             Object.assign(st.presence, now); signsNow();
@@ -103,7 +122,7 @@
             if (isConnections()) mountConnectionsPage();
             startUpdates();
             await loading;
-            refreshPresence(null).catch(e => R.log("presence failed", e));
+            refreshPresence(null).catch(e => R.log("presence failed", e)).then(refreshHeads);
         })();
 
         // Changes made in the popup (or another tab) show up right away.
@@ -177,7 +196,7 @@
             const secs = Math.max(5, Number(cfg().backupSeconds) || 10);
             backupTimer = setInterval(() => {
                 if (document.visibilityState !== "visible") return;
-                const b = L.checkBatch(st.friends, st.order, st.presence, st.turn);
+                const b = L.checkBatch(st.friends, picks(), st.presence, st.turn);
                 st.turn = b.next;
                 refreshPresence(b.ids, "backup").catch(() => { });
             }, secs * 1000);
@@ -194,7 +213,7 @@
                     clearTimeout(liveTimer);
                     liveTimer = setTimeout(() => { // a burst of changes = one request
                         const all = liveIds.has("*"); const list = [...liveIds].filter(x => x !== "*"); liveIds = new Set();
-                        refreshPresence(all ? L.checkBatch(st.friends, st.order, st.presence, st.turn).ids : list, "live").catch(() => { });
+                        refreshPresence(all ? L.checkBatch(st.friends, picks(), st.presence, st.turn).ids : list, "live").catch(() => { });
                     }, 400);
                 } else if (L.isFriendsNs(n.ns)) {
                     clearTimeout(friendsTimer);
@@ -417,8 +436,8 @@
                 if (!t) tiles.set(f.id, t = { node: el("div", { "data-id": f.id }) });
                 t.sig = sig;
                 t.node.className = `roblarx-tile is-${kind}${t.node.classList.contains("is-open") ? " is-open" : ""}`;
-                const look = [name, f.name, head, arranged, noCard, word, !!status, belled, bells, pins].join("\n");
-                if (t.look === look) { if (status) { const s = t.node.querySelector(".roblarx-status"); s.textContent = status; s.classList.toggle("is-fake", status === "Fake Offline"); } return t.node; }
+                const look = [name, f.name, !!head, arranged, noCard, word, !!status, belled, bells, pins].join("\n");
+                if (t.look === look) { const i = head && t.node.querySelector(".roblarx-avatar img"); if (i && i.getAttribute("src") !== head) i.src = head; if (status) { const s = t.node.querySelector(".roblarx-status"); s.textContent = status; s.classList.toggle("is-fake", status === "Fake Offline"); } return t.node; }
                 t.look = look;
                 t.node.replaceChildren(...[
                     el("a", { href: `https://www.roblox.com/users/${f.id}/profile`, draggable: "false", title: noCard && f.name ? `@${f.name}` : null },

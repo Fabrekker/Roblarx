@@ -303,7 +303,7 @@ async function helperSync(inLine, again) { // inLine = called from the play-time
     const now = Object.fromEntries(Object.entries(play).filter(([, r]) => r && r.v).map(([id, r]) => [id, `${code[r.v] ?? 0}|${r.v === "game" ? r.k || "" : ""}|${r.v === "game" ? r.g || "" : ""}`]));
     const subs = Object.fromEntries(Object.entries(play).filter(([, r]) => r && r.v === "game" && r.pp).map(([id, r]) => [id, r.sub || (L.isAfk(r.n) ? "AFK" : "")])); // which place of the game they're in ("" = the main one)
     const afk = Object.fromEntries(L.afkNow(play, Object.keys(play), Date.now()).map(a => [a.id, [a.t, a.exact ? 1 : 0, a.game]])); // since when they're AFK, for the helper's AFKers
-    const config = { now, subs, afk, clocks: L.clocks(play), everyone: true, keepDays: await keepDays(), me: String(me.id), friends: cache.list.map(f => String(f.id)), names: Object.fromEntries(cache.list.map(f => [String(f.id), f.displayName || f.name || ""])), picked,
+    const config = { now, subs, afk, clocks: L.clocks(play), everyone: true, keepDays: await keepDays(), me: String(me.id), friends: L.pickedFirst(cache.list.map(f => f.id), (await get(`order:${me.id}`)) || [], (await get(`alerts:${me.id}`)) || []), names: Object.fromEntries(cache.list.map(f => [String(f.id), f.displayName || f.name || ""])), picked,
         game: al.game !== false, online: al.online !== false, subplaces: al.subplaces === true, notify: al.enabled !== false && al.windows !== false, at: Date.now() };
     // What Roblarx saw since last time goes along, so the helper's Activity list has no gaps while the browser is open
     const startedAt = Date.now(), sentKey = `helperSent:${me.id}`, sent = (await get(sentKey)) || 0, fresh = (!(await logOn()) || (loggedAt && loggedAt < sentAt) ? [] : (await get(`activity:${me.id}`)) || []).filter(e => (e.u || e.t) > sent - (sentAt ? 600_000 : 86_400_000)).slice(-4000); // a bit further back every time (a day after a start): what got lost on the way still arrives, the helper skips what it has
@@ -357,7 +357,7 @@ async function watch() {
         const who = await Net.request("https://users.roblox.com/v1/users/authenticated").catch(e => { if (/^401/.test(e.message)) return null; throw e; });
         if (!who || String(who.id) !== String(me.id)) return health(false, "Not signed in");
         // Save the signed-in player's observation before any later friend batch can fail.
-        const ids=[me.id,...(list||[]).map(f=>f.id)];
+        const ids=[me.id,...L.pickedFirst((list||[]).map(f=>f.id),await get(`order:${me.id}`)||[],await get(`alerts:${me.id}`)||[])];
         const now=await Net.presence(ids.slice(0,50));
         await personalUpdate(String(me.id),now[me.id]||null);
         delete now[me.id];
