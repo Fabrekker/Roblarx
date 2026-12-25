@@ -100,7 +100,7 @@
     const toolOf = id => S.tools.find(t => t.id === id);
     const isOn = t => (!t.toggle || settings[t.group][t.toggle]) && (!t.needs || isOn(toolOf(t.needs)));
     let asking = false; // Brave is being asked for a permission right now
-    // Texts like "5 min ago" keep counting while the popup is open. read() gives [text, state]
+    // Texts like "5m ago" keep counting while the popup is open. read() gives [text, state]
     let living = [];
     const live = (node, read) => { living.push({ node, read, seen: false }); return node; };
     setInterval(async () => {
@@ -110,7 +110,7 @@
     // The helper's row: no switch here (it's turned on in the Roblarx app, where you paste your login), just how it's doing
     async function helperRow(t) {
         const look = async () => {
-            const h = (await store.get("helper")) || {}, ago = x => { const m = Math.round((Date.now() - x) / 60_000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
+            const h = (await store.get("helper")) || {}, ago = x => { const m = Math.round((Date.now() - x) / 60_000); return m < 1 ? "just now" : m < 60 ? `${m}m ago` : `${Math.round(m / 60)}h ago`; };
             return !h.present ? ["Not set up", "off"] : !h.loggedIn ? ["Needs your cookie (Roblarx app)", "warn"] : h.paused ? ["Paused (from the tray)", "off"] : ["On" + (h.lastCheck ? ` · checked ${ago(h.lastCheck)}` : " · standing by while the browser is open"), "on"];
         };
         const state = await look();
@@ -162,7 +162,7 @@
     function settingRow(group, s) {
         let control;
         if (s.type === "select") {
-            control = el("select", { "aria-label": s.label }, s.options.map(o => typeof o === "object" ? el("option", { value: o.value, text: o.label }) : el("option", { value: String(o), text: `Every ${o}${s.unit ? ` ${s.unit}` : ""}` })));
+            control = el("select", { "aria-label": s.label }, s.options.map(o => typeof o === "object" ? el("option", { value: o.value, text: o.label }) : el("option", { value: String(o), text: `Every ${o}${s.unit === "s" ? "s" : s.unit ? ` ${s.unit}` : ""}` })));
             control.value = String(settings[group][s.key]);
             control.addEventListener("change", () => { settings[group][s.key] = typeof s.default === "number" ? Number(control.value) : control.value; save(); });
         } else if (s.type === "number") { // a number you type (e.g. days; 0 can mean "forever")
@@ -209,7 +209,7 @@
                 const fold = tucked.length ? el("details", { class: "fold", open: !!ui.helperOpen }, el("summary", {}, el("span", { class: "fold-title" }, el("span", { text: "Helper program (optional)" }), el("small", { text: "For stats with the browser closed" }))), card(...await Promise.all(tucked.map(helperRow)))) : null;
                 if (fold) fold.addEventListener("toggle", () => { ui.helperOpen = fold.open; store.set("ui", { ...ui, tab }); }); // open or closed: remembered
                 const folded = fold ? [fold] : [];
-                const parts = tab === "look" ? lookPart() : [card(...mine.filter(t => !tucked.includes(t)).map(t => toolRow(t, draw))), ...folded, ...(tab === "settings" ? [el("h2", { class: "section", text: "Backup" }), ...await dataPart()] : [])];
+                const parts = tab === "look" ? lookPart() : [card(...mine.filter(t => !tucked.includes(t) && t.id !== "notes").map(t => toolRow(t, draw))), ...folded, ...(tab === "settings" ? [el("h2", { class: "section", text: "Backup" }), ...await dataPart()] : [])];
                 if (!find.value.trim()) body.replaceChildren(...parts);
                 return;
             }
@@ -514,7 +514,7 @@
     // ---------- Data: back up / restore + stats ----------
     async function dataPart() {
         const stats = async () => (await store.get("stats")) || {}, watch = async () => (await store.get("watch")) || {};
-        const ago = t => { if (!t) return "Never"; const sec = Math.round((Date.now() - t) / 1000); return sec < 60 ? `${sec} s ago` : sec < 3600 ? `${Math.round(sec / 60)} min ago` : `${Math.round(sec / 3600)} h ago`; };
+        const ago = t => { if (!t) return "Never"; const sec = Math.round((Date.now() - t) / 1000); return sec < 60 ? `${sec}s ago` : sec < 3600 ? `${Math.round(sec / 60)}m ago` : `${Math.round(sec / 3600)}h ago`; };
         const line = el("p", { class: "note", role: "status" });
         const note = t => { line.textContent = t; };
         const file = el("input", { type: "file", accept: ".json,application/json", hidden: true });
@@ -542,11 +542,21 @@
             file.value = "";
         });
         const stat = (k, v) => el("div", { class: "set" }, el("span", { class: "name", text: k }), el("span", { class: "val", text: v }));
-        const liveStat = async (k, read) => { const row = stat(k, (await read())[0]); live(row.lastChild, read); return row; };
+        // One row: the version, when your friends were last updated, and if it all works. A problem says what it is
+        const about = async () => {
+            const hint = el("span", { class: "abouthint" }), state = el("span", { class: "state" });
+            const show = async () => {
+                const w = await watch(), t = Math.max((await stats()).last || 0, w.at || 0), bad = w.ok === false ? w.text || "Not working" : "", [n, ...rest] = ago(t).split(" ") /* "7s ago" */;
+                hint.replaceChildren(...(bad ? [bad] : t ? ["Last updated ", el("b", { text: n }), " " + rest.join(" ")] : ["Not updated yet"]));
+                state.textContent = bad ? "Problem" : "Working"; state.className = "state " + (bad ? "is-warn" : "is-on");
+            };
+            await show(); live(state, async () => { await show(); return [state.textContent]; });
+            return el("div", { class: "set about" }, el("div", { class: "aboutwhat" }, el("span", { class: "aboutname" }, "Roblarx ", el("b", { text: chrome.runtime.getManifest().version })), hint), state);
+        };
         return [
             card(el("p", { class: "say", text: "Your order and settings stay through every update. A second copy comes back by itself if Roblarx is ever removed and added again." }), secondCopyBox(),
             el("div", { class: "two" }, backup, restore, file), line),
-            card(await liveStat("Live updates", async () => [String((await stats()).live || 0)]), await liveStat("Backup checks", async () => [String((await stats()).backup || 0)]), await liveStat("Last update", async () => [ago((await stats()).last)]), await liveStat("In the background", async () => { const w = await watch(); return [w.ok === false ? w.text || "" : ago(w.at)]; }), stat("Version", chrome.runtime.getManifest().version)),
+            card(toolRow(toolOf("notes")), await about()), // patch notes sit right on top of the version
         ];
     }
 

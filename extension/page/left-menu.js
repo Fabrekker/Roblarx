@@ -22,10 +22,10 @@
         try { for (let last = null; chosen !== null && last !== chosen;) { last = chosen; const s = (await chrome.storage.local.get("settings")).settings || {}; if (last !== chosen) continue; await chrome.storage.local.set({ settings: { ...s, general: { ...(s.general || {}), menuClosed: last } } }); } } catch { /* still remembered in this page's own copy */ }
         saving = false; chosen = going; // nothing left to save, unless it's sliding again
     };
-    // The slide. All of it is handed to the browser in the press itself, in one go: that starts everything at the same moment and moves it by
-    // itself even while the page is busy. The page takes its new width once: before it slides when the menu closes (what comes into view on the
-    // right has to be there), after it when the menu opens (what goes out of view on the right may only go then). The arrow turns halfway (styles/left-menu.css)
-    let going = null, ends = 0, slides = [], clipped = null;
+    // The slide. The press itself does only two things: the arrow turns, and menu, arrow and page are handed to the browser in one go, so they start
+    // at the same moment and move by themselves, even while the page is busy. Everything heavy comes later: when the menu closes, the page gets its
+    // new width right after the first picture of the slide, on the same clock, so nobody sees it happen. When it opens, after the slide
+    let spot = null, going = null, ends = 0, slides = [], clipped = null, run = null;
     const left = n => n.getBoundingClientRect().left, wide = () => html.getAttribute(PAGE) === "wide";
     const mains = () => { const main = document.querySelector("main.container-main"), foot = document.querySelector("footer.container-footer"); return [[main, main?.querySelector(":scope > .content")], [foot]].filter(p => p[0]).map(([node, seen]) => ({ node, seen: seen || node })); };
     // where something on the page will be with the new width: beside the menu, or half of that when it's in the middle of the page
@@ -42,33 +42,58 @@
     };
     // no scroll bar at the bottom while the page is still to the right
     const clip = on => { if (clipped) { clipped.style.removeProperty("overflow-x"); clipped = null; } if (on) { const box = document.querySelector("main.container-main")?.parentElement; if (box && !box.style.overflowX) { clipped = box; box.style.overflowX = "clip"; } } };
-    const slide = (node, from, to, easing = EASE) => { const a = node.animate({ translate: [from + "px 0", to + "px 0"] }, { duration: TIME, easing, fill: "both" }); return a; };
-    // Off screen: a page can hold thousands of games, and giving all of them the new width takes long. What nobody can see is skipped while the
-    // menu slides (it keeps its size, so nothing on the screen moves) and gets its turn afterwards, a little in every frame
-    let skipped = [], waking = 0;
-    const skip = () => {
-        cancelAnimationFrame(waking); const main = document.querySelector("main.container-main"), far = [], H = innerHeight; if (!main || skipped.length) return;
-        const look = (box, deep) => { for (const n of box.children) { const r = n.getBoundingClientRect(); if (!r.height) continue; if (r.top > H + 200 || r.bottom < -200) far.push([n, r.width, r.height]); else if (deep < 14 && (r.bottom > H + 200 || r.top < -200)) look(n, deep + 1); } };
-        look(main, 0); for (const [n, w, h] of far) { if (n.style.contentVisibility || n.style.containIntrinsicSize) continue; n.style.containIntrinsicSize = w + "px " + h + "px"; n.style.contentVisibility = "hidden"; skipped.push(n); }
+    // x = how far the menu is out: 0 open, minus its width closed. Everything that moves is worked out from that one number
+    const now = () => run ? run.from + (run.to - run.from) * (run.clock.effect.getComputedTiming().progress ?? 0) : closed() ? -(menus[0]?.offsetWidth || 0) : 0;
+    const steps = () => { const { E, list, still, shut } = run, own = x => shut ? x + E : x, w = wide(), page = p => x => w ? -p.D * (1 + x / E) : -p.D * x / E, main = list[0]?.node.tagName === "MAIN" ? page(list[0]) : null;
+        return [[menus[0], own], [arrow, x => own(x) * (E - 1) / E], ...list.map(p => [p.node, page(p)]), ...(main ? still.map(p => [p.node, x => -main(x)]) : [])]; };
+    const start = at => { const old = slides; slides = steps().map(([node, x]) => { const a = node.animate({ translate: [x(run.from) + "px 0", x(run.to) + "px 0"] }, { duration: TIME, easing: EASE, fill: "both" }); if (at != null) a.startTime = at; return a; }); run.clock = slides[0]; old.forEach(a => a.cancel()); return slides; };
+    // Off screen: a page can hold thousands of games, and the browser would draw and lay out all of them before anything moves. What nobody can see is
+    // set aside as soon as the mouse is on the arrow (it keeps its size, so nothing on the screen moves) and comes back afterwards. Both a little in
+    // every frame: as many at a time as fit in 6 ms, so it's soon done on a fast PC and never holds up a slow one. Scrolling: all of it is back at once
+    let skipped = [], far = null, waking = 0, many = 4;
+    const find = () => {
+        const main = document.querySelector("main.container-main"), out = [], H = innerHeight; if (!main) return out;
+        const look = (box, deep) => { for (const n of box.children) { const r = n.getBoundingClientRect(); if (!r.height) continue; if (r.top > H + 200 || r.bottom < -200) { if (!n.style.contentVisibility && !n.style.containIntrinsicSize) out.push([n, r.width, r.height]); } else if (deep < 14 && (r.bottom > H + 200 || r.top < -200)) look(n, deep + 1); } };
+        look(main, 0); return out;
     };
-    const wake = all => { const t = performance.now(); while (skipped.length && (all || performance.now() - t < 6)) { const n = skipped.pop(); n.style.removeProperty("content-visibility"); n.style.removeProperty("contain-intrinsic-size"); if (!all) n.getBoundingClientRect(); } if (skipped.length) waking = requestAnimationFrame(() => wake()); };
-    const stop = () => { clearTimeout(ends); slides.forEach(a => a.cancel()); slides = []; };
-    const finish = () => { if (going === null) return; const shut = going, late = wide() !== shut; going = null; page(shut); stop(); clip(false); html.removeAttribute(MOVES); turn(shut); document.dispatchEvent(new Event("roblarx:menu-done")); if (late) resize(); save(); cancelAnimationFrame(waking); waking = requestAnimationFrame(() => wake()); };
+    const paced = (part, each) => { const t = performance.now(); part.forEach(each); part[0]?.nodeType ? part[0].getBoundingClientRect() : part[0]?.[0].getBoundingClientRect(); many = performance.now() - t < 6 ? Math.min(many * 2, 128) : Math.max(1, many >> 1); };
+    const hide = ([n, w, h]) => { n.style.containIntrinsicSize = w + "px " + h + "px"; n.style.contentVisibility = "hidden"; skipped.push(n); }, back = n => { n.style.removeProperty("content-visibility"); n.style.removeProperty("contain-intrinsic-size"); };
+    const skip = all => { cancelAnimationFrame(waking); if (!far) far = find(); if (all) { far.splice(0).forEach(hide); return; } if (far.length) paced(far.splice(0, many), hide); if (far.length) waking = requestAnimationFrame(() => skip()); };
+    const wake = all => { cancelAnimationFrame(waking); far = null; if (all) { skipped.splice(0).forEach(back); return; } if (skipped.length) paced(skipped.splice(-many), back); if (skipped.length) waking = requestAnimationFrame(() => wake()); };
+    const stop = () => { clearTimeout(ends); slides.forEach(a => a.cancel()); slides = []; run = null; };
+    const finish = () => { if (going === null) return; const shut = going, late = wide() !== shut; if (late) skip(true); going = null; page(shut); stop(); clip(false); html.removeAttribute(MOVES); remember(shut); document.dispatchEvent(new Event("roblarx:menu-done")); if (late) resize(); save(); cool(); };
+    // The menu closes: the page's new width, while it's already sliding. The new slides get the old ones' start time, so they're at the same spot
+    const widen = () => {
+        const at = run.clock.startTime, x = now(), was = steps(), spot = run.list.map((p, k) => left(p.seen) - was[2 + k][1](x)), pin = run.still.map(p => left(p.node));
+        skip(true); clip(true); page(true); slides.slice(2).forEach(a => a.cancel());
+        run.list.forEach((p, k) => { p.D = left(p.seen) - spot[k]; }); run.still = run.still.filter((p, k) => Math.abs(left(p.node) - pin[k]) < 2);
+        start(at);
+    };
+    // What moves, how far, and what stays put on the right. Measured while the mouse is on the arrow, so the press doesn't have to
+    let known = null; const measure = () => { const w = wide(); return { w, t: performance.now(), list: mains().map(p => ({ ...p, D: w ? -shift(p, false) : shift(p, true) })), still: pins() }; };
     const go = shut => {
-        const own = [menus[0], arrow], list = mains(), was = own.map(left), at = list.map(p => left(p.seen)); // pressed again halfway: on from where it is now
-        skip(); stop(); going = chosen = shut; remember(shut); html.setAttribute(MOVES, ""); clip(true); state(shut);
+        const E = menus[0].offsetWidth, w = wide(), from = now(); // pressed again halfway: on from where it is now
+        const { list, still } = run || (known && known.w === w && performance.now() - known.t < 2000 ? known : measure()); known = null;
+        clearTimeout(ends); cancelAnimationFrame(waking); going = chosen = shut; html.setAttribute(MOVES, ""); state(shut); turn(shut); if (w) clip(true);
         if (matchMedia("(prefers-reduced-motion: reduce)").matches) return finish();
-        const fresh = wide() !== shut; let still = pins(); if (shut && fresh) { page(true); still = still.filter(p => Math.abs(left(p.node) - p.x) < 2); } // closing: the part that comes into view on the right has to be there from the start
-        const move = wide() !== shut, rest = list.map(p => left(p.seen)), to = list.map(p => move ? shift(p, shut) : 0);
-        const first = list[0]?.node.tagName === "MAIN" ? 0 : -1, mine = slides = [...own.map((n, k) => slide(n, was[k] - left(n), 0)), ...list.map((p, k) => slide(p.node, at[k] - rest[k], to[k])), ...(first ? [] : still.map(p => slide(p.node, rest[0] - at[0], -to[0])))];
+        run = { E, shut, from, to: shut ? -E : 0, list, still }; let mine = start();
         ends = setTimeout(finish, 6000); // a tab nobody looks at never starts sliding. Long, so a slow moment is never cut off before it starts
-        mine[0].ready.then(() => { if (slides !== mine) return; clearTimeout(ends); ends = setTimeout(finish, TIME + 1000); /* in case the browser never says they're there */ if (shut && fresh) setTimeout(resize, 50); /* the rows' own work, once it's sliding */ }, () => { /* pressed again */ });
-        mine[0].finished.then(() => { if (slides === mine) finish(); }, () => { /* pressed again */ });
+        const over = () => { const these = slides; these[0].finished.then(() => { if (slides === these) finish(); }, () => { /* pressed again */ }); };
+        mine[0].ready.then(() => {
+            if (slides !== mine) return; clearTimeout(ends); ends = setTimeout(finish, TIME + 1000); /* in case the browser never says they're there */ remember(shut);
+            if (shut && !wide()) { widen(); setTimeout(() => { if (closed() === shut) resize(); }, 50); /* the rows' own work, once it's sliding */ }
+            over();
+        }, () => { /* pressed again */ });
     };
+    // The mouse is on the arrow, or still on the spot that was pressed: everything is made ready to move, so the press has nothing left to wait for
+    let warm = 0; const READY = "data-roblarx-menu-ready";
+    const ready = () => { clearTimeout(warm); warm = 0; if (going !== null) return; html.setAttribute(READY, ""); skip(); known = measure(); };
+    const cool = () => { clearTimeout(warm); warm = setTimeout(() => { warm = 0; if (going !== null) return; html.removeAttribute(READY); wake(); }, spot ? 3000 : 400); };
+    arrow.addEventListener("pointerenter", ready); arrow.addEventListener("pointermove", () => { if (going === null && (warm || !far || !known || performance.now() - known.t > 1000)) ready(); }); arrow.addEventListener("pointerleave", cool);
     // Pressing. Buttons in the menu only work when it's fully open and stands still. While it's closed or moving, a press where the arrow is, was
     // or goes only opens or closes it. The same for the spot that was pressed, until the mouse has really left it: the menu slides under the
     // mouse, so the next press there would hit whatever button ended up under it
-    let spot = null, eat = false;
+    let eat = false;
     const near = (e, x, y, w, h) => e.clientX >= x - w && e.clientX <= x + w && e.clientY >= y - h && e.clientY <= y + h;
     const forArrow = e => { if (e.target === arrow || arrow.contains(e.target)) return true; if (spot && near(e, spot.x, spot.y, 12, 12)) return true; if (going === null) return false; const y = innerHeight / 2, edge = menus[0]?.offsetWidth || 0; return near(e, 10, y, 16, 32) || near(e, edge + 10, y, 16, 32); };
     const inMenu = e => !!menus[0]?.contains(e.target), rests = () => going === null && !closed(), here = () => arrow.classList.contains("is-here") && getComputedStyle(arrow).display !== "none";
@@ -79,7 +104,7 @@
         else if (inMenu(e) && !rests()) { eat = true; block(e); }
     };
     const after = e => { if (e.type === "click" && e.detail === 0) return; /* the keyboard */ if (eat || (here() && inMenu(e) && !rests())) block(e); if (e.type === "click" || e.type === "auxclick") eat = false; };
-    const left12 = e => { if (spot && going === null && !near(e, spot.x, spot.y, 12, 12)) spot = null; }, forget = () => { spot = null; }, awake = () => { if (skipped.length && going === null) { cancelAnimationFrame(waking); wake(true); } }; // scrolling: everything has to be there
+    const left12 = e => { if (spot && going === null && !near(e, spot.x, spot.y, 12, 12)) { spot = null; cool(); } }, forget = () => { spot = null; }, awake = () => { known = null; if ((skipped.length || far) && going === null) wake(true); }; // scrolling: everything has to be there
     const AFTER = ["mousedown", "pointerup", "mouseup", "click", "auxclick", "dragstart"];
     addEventListener("pointerdown", pressed, true); AFTER.forEach(t => addEventListener(t, after, true)); addEventListener("pointermove", left12, { capture: true, passive: true }); addEventListener("wheel", forget, { capture: true, passive: true }); addEventListener("scroll", awake, { capture: true, passive: true }); addEventListener("keydown", forget, true);
     arrow.addEventListener("click", () => go(!closed())); // the keyboard: a mouse press was handled above and never gets here
@@ -106,5 +131,5 @@
     const check = setInterval(() => { if (document.body && !document.hidden) { put(); if (!!menus.length !== arrow.classList.contains("is-here")) paintSoon(); } }, 2000);
     const sized = () => { if (!mine) paintSoon(); }; addEventListener("resize", sized); // our own resize changes nothing about the menu's colors
     if (document.body) begin(); else document.addEventListener("DOMContentLoaded", begin, { once: true });
-    document.addEventListener("roblarx:bye", () => { document.removeEventListener("DOMContentLoaded", begin); finish(); removeEventListener("pagehide", finish); removeEventListener("pointerdown", pressed, true); AFTER.forEach(t => removeEventListener(t, after, true)); removeEventListener("pointermove", left12, true); removeEventListener("wheel", forget, true); removeEventListener("scroll", awake, true); cancelAnimationFrame(waking); wake(true); removeEventListener("keydown", forget, true); clearInterval(check); clearTimeout(later); cancelAnimationFrame(drawing); colors.disconnect(); waiting.disconnect(); removeEventListener("resize", sized); try { chrome.storage.onChanged.removeListener(changed); } catch { /* already gone */ } arrow.remove(); }, { once: true }); // the menu stays as it is; the new version puts its own arrow
+    document.addEventListener("roblarx:bye", () => { document.removeEventListener("DOMContentLoaded", begin); finish(); removeEventListener("pagehide", finish); removeEventListener("pointerdown", pressed, true); AFTER.forEach(t => removeEventListener(t, after, true)); removeEventListener("pointermove", left12, true); removeEventListener("wheel", forget, true); removeEventListener("scroll", awake, true); cancelAnimationFrame(waking); wake(true); clearTimeout(warm); html.removeAttribute(READY); removeEventListener("keydown", forget, true); clearInterval(check); clearTimeout(later); cancelAnimationFrame(drawing); colors.disconnect(); waiting.disconnect(); removeEventListener("resize", sized); try { chrome.storage.onChanged.removeListener(changed); } catch { /* already gone */ } arrow.remove(); }, { once: true }); // the menu stays as it is; the new version puts its own arrow
 })();

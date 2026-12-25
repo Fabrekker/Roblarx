@@ -13,11 +13,14 @@
     html[data-roblarx-menu-page="wide"] .no-gutter-ads footer.container-footer { margin-left: 0 !important; width: 100% !important; }
     html[data-roblarx-menu="closed"] .left-nav { transform: translateX(-100%) !important; visibility: hidden; }
     html[data-roblarx-menu="closed"] .roblarx-menu-arrow.is-here { left: 0; }
-    /* Which way it points comes straight from the menu being open or closed, so it can't be wrong. It turns when the menu is halfway */
-    html .roblarx-menu-arrow svg { rotate: none; transform: none; transition: transform 0s linear .13s; }
+    /* Which way it points comes straight from the menu being open or closed, so it can't be wrong, and it turns in the press itself: nothing to wait for */
+    html .roblarx-menu-arrow svg { rotate: none; transform: none; transition: none; }
     html[data-roblarx-menu="closed"] .roblarx-menu-arrow svg { transform: rotate(180deg); }
     /* The slide itself is in page/left-menu.js: menu, arrow and page on one clock. Never a transition here: separate ones drift apart
        when the browser is busy, and the page's margin or width would lay out the whole page again on every frame */
+    /* The mouse is on the arrow: ready to move */
+    html[data-roblarx-menu-ready] .left-nav { will-change: translate; }
+    html[data-roblarx-menu-ready] .roblarx-menu-arrow, html[data-roblarx-menu-ready] main.container-main, html[data-roblarx-menu-ready] footer.container-footer { will-change: translate; }
     html[data-roblarx-menu-moves] .left-nav { visibility: visible !important; transition: none !important; will-change: translate; }
     html[data-roblarx-menu-moves] .roblarx-menu-arrow { transition: none !important; will-change: translate; }
     html[data-roblarx-menu-moves] main.container-main, html[data-roblarx-menu-moves] footer.container-footer { transition: none !important; will-change: translate; }

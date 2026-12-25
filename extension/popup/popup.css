@@ -254,3 +254,13 @@ select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--rx-border
 .note li { position: relative; padding: 2.5px 0 2.5px 14px; }
 .note li::before { content: ""; position: absolute; left: 2px; top: 10px; width: 5px; height: 5px; border-radius: 50%; background: var(--rx-accent); }
 .note li b { font-weight: 600; color: var(--rx-muted); }
+
+/* Settings: version, last friends update, working or not */
+.set.about { padding: 12px 13px; }
+.aboutlogo { flex: none; width: 34px; height: 34px; border-radius: 9px; }
+.aboutwhat { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.aboutname { font-size: 14px; font-weight: 500; }
+.abouthint { color: var(--rx-muted); font-size: 12px; }
+.aboutwhat b { font-weight: 700; color: var(--rx-text); }
+.about .state { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; }
+.about .state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }

@@ -1,5 +1,15 @@
 [
   {
+    "v": "0.11.83",
+    "app": "1.4.37",
+    "date": "2026-12-25",
+    "added": [],
+    "fixed": [
+      "The left menu and its arrow move right when you click",
+      "Settings shows the version and last update in one clean row"
+    ]
+  },
+  {
     "v": "0.11.82",
     "app": "1.4.36",
     "date": "2026-12-25",

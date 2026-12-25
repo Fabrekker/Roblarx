@@ -491,9 +491,9 @@
     L.durationText = ms => {
         const m = Math.floor(ms / 60_000);
         if (!(m >= 1)) return "";
-        if (m < 60) return `${m} min`;
+        if (m < 60) return `${m}m`;
         const h = Math.floor(m / 60);
-        if (h < 24) return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
+        if (h < 24) return m % 60 ? `${h}h ${m % 60}m` : `${h}h`;
         const d = Math.floor(h / 24);
         return d === 1 ? "1 day" : `${d} days`;
     };

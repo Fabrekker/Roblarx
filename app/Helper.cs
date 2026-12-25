@@ -183,7 +183,7 @@ static class Helper
                 {
                     int asked = 0; try { int.TryParse(((HttpWebResponse)e.Response).Headers["Retry-After"], out asked); } catch { }
                     double mins = Math.Min(15, Math.Pow(2, slowDowns++)); pauseUntil = DateTime.Now.AddSeconds(Math.Max(asked, mins * 60));
-                    Note("Roblox asked to slow down: waiting " + Math.Round((pauseUntil - DateTime.Now).TotalMinutes, 1) + " min");
+                    Note("Roblox asked to slow down: waiting " + Math.Round((pauseUntil - DateTime.Now).TotalMinutes, 1) + "m");
                 }
                 throw new Exception(code == 401 ? "signed out" : code == 0 ? "no connection" : "error " + code);
             }

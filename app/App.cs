@@ -708,13 +708,13 @@ class Win : Window
             // Check speed: three choices side by side
             var seg = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             var segs = new List<ToggleButton>();
-            foreach (var pick in new[] { new[] { "fast", "Fastest · ~2 s" }, new[] { "normal", "Normal · ~5 s" }, new[] { "saver", "Saver · ~30 s" } })
+            foreach (var pick in new[] { new[] { "fast", "Fastest · ~2s" }, new[] { "normal", "Normal · ~5s" }, new[] { "saver", "Saver · ~30s" } })
             {
                 var b = new ToggleButton { Content = pick[1], Tag = pick[0], IsChecked = Helper.Speed == pick[0], Template = SegLook(segs.Count == 0, pick[0] == "saver"), Cursor = Cursors.Hand, Foreground = Ink, FontSize = 12.5, FontWeight = FontWeights.SemiBold };
                 b.Click += (o, e) => { Helper.SetPref("speed", (string)b.Tag); foreach (var x in segs) x.IsChecked = x == b; };
                 segs.Add(b); seg.Children.Add(b);
             }
-            TextBlock speedTip; var speedInfo = InfoDot(new[] { "How often the helper refreshes the friends you picked for notifications (everyone else: about every 2 minutes).", "The timing is never on a perfect clock: each refresh waits at least 65% of the speed you pick, then a random moment up to 135% (so ~2 s = 1.3 to 2.7 s).", "Fastest is as quick as Roblox safely allows. Truly instant would need Roblox's private live connection, which Roblarx never uses: it only looks things up.", "Saver refreshes less often and uses even less of your PC and internet." }, out speedTip);
+            TextBlock speedTip; var speedInfo = InfoDot(new[] { "How often the helper refreshes the friends you picked for notifications (everyone else: about every 2 minutes).", "The timing is never on a perfect clock: each refresh waits at least 65% of the speed you pick, then a random moment up to 135% (so ~2s = 1.3s to 2.7s).", "Fastest is as quick as Roblox safely allows. Truly instant would need Roblox's private live connection, which Roblarx never uses: it only looks things up.", "Saver refreshes less often and uses even less of your PC and internet." }, out speedTip);
             var speedTitle = new StackPanel { Orientation = Orientation.Horizontal, Children = { T("Refresh speed", 14, true, Ink, new Thickness(0)), speedInfo } };
             var speedRow = new DockPanel(); DockPanel.SetDock(seg, Dock.Right); speedRow.Children.Add(seg);
             speedRow.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), Children = { speedTitle, T("How often it refreshes your bell friends", 12.5, false, Quiet, new Thickness(0, 1, 0, 0)) } });
