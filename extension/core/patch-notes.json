@@ -1,5 +1,18 @@
 [
   {
+    "v": "0.11.92",
+    "app": "1.4.38",
+    "date": "2026-12-25",
+    "added": [
+      "One-click Update",
+      "Queue for full servers, Try to Join for sub-places",
+      "Hide My Playtime, pick your log size"
+    ],
+    "fixed": [
+      "Correct page and server counts"
+    ]
+  },
+  {
     "v": "0.11.83",
     "app": "1.4.37",
     "date": "2026-12-25",
@@ -25,21 +38,6 @@
     "added": [],
     "fixed": [
       "My Playtime also counts while your browser is closed, and shows when you last played"
-    ]
-  },
-  {
-    "v": "0.11.78",
-    "app": "1.4.32",
-    "date": "2026-12-25",
-    "added": [
-      "Servers page: friend, private and all public servers in one place",
-      "Join from game cards, search and friends. Play picks a good server for you",
-      "My Playtime: dates, session times, and any size you like",
-      "Close Roblox's left menu with the arrow on its edge"
-    ],
-    "fixed": [
-      "Continue, playtime and the activity log are always up to date",
-      "No more ads flashing on Home, and cleaner cards"
     ]
   }
 ]

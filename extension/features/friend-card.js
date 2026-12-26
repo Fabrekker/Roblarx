@@ -84,7 +84,7 @@
                     el("span", { class: "roblarx-gc-face" }, a.head ? el("img", { src: a.head, alt: "" }) : (a.name || "?").slice(0, 1).toUpperCase()),
                     el("span", { class: "roblarx-gc-pname", text: a.name }),
                     a.username && a.username !== a.name ? el("span", { class: "roblarx-gc-user", text: `@${a.username}` }) : null)),
-                list.length > 4 ? el("span", { class: "roblarx-gc-more", text: `+${list.length - 4} more` }) : null);
+                list.length > 4 ? R.more(list.length - 4, { key: "card:" + id + (list[0].far ? ":far" : ""), people: list.slice(4), cls: "roblarx-gc-more", text: `+${list.length - 4} more` }) : null);
             // What a game's card says: who made it, what it is, how many play it
             const aboutGame = g => [
                 g.by ? el("div", { class: "roblarx-gc-by", text: `By ${g.by}` }) : null,
@@ -123,6 +123,7 @@
             // The game (picture + name): opens the game's own page (About). Never joins: only Join does
             const gamePlace = (g && g.place) || p.rootPlaceId || p.placeId || "", gamePage = gamePlace ? `https://www.roblox.com/games/${gamePlace}` : "";
             const toGame = child => gamePage ? el("a", { class: "roblarx-gc-gamelink", href: gamePage, title: "Open the game's page" }, child) : child;
+            const stay = placed === id && !card.hidden ? card.querySelector(".roblarx-gc-body")?.scrollTop || 0 : 0; // the same person again: the card stays scrolled where it was
             card.replaceChildren(...[
                 uni ? toGame(el("div", { class: "roblarx-gc-img" }, g && g.image ? el("img", { src: g.image, alt: "" }) : null)) : null,
                 el("div", { class: "roblarx-gc-body" },
@@ -158,13 +159,13 @@
                                         el("span", { class: "roblarx-gc-face" }, a.head ? el("img", { src: a.head, alt: "" }) : (a.name || "?").slice(0, 1).toUpperCase()),
                                         el("span", { class: "roblarx-gc-pname", text: a.name }),
                                         a.username && a.username !== a.name ? el("span", { class: "roblarx-gc-user", text: `@${a.username}` }) : null)),
-                                    list.length > 4 ? el("span", { class: "roblarx-gc-more", text: `+${list.length - 4} more` }) : null));
+                                    list.length > 4 ? R.more(list.length - 4, { key: "card:" + id + (list[0].far ? ":far" : ""), people: list.slice(4), cls: "roblarx-gc-more", text: `+${list.length - 4} more` }) : null));
                         })) : null),
                 canJoin ? el("div", { class: "roblarx-gc-actions" }, el("a", { class: "roblarx-gc-join", "data-who": name, "data-game": p.lastLocation || null, href: L.joinLink(d.friend.id), text: `Join ${name}` })) : null,
                 uni && !canJoin ? el("div", { class: "roblarx-gc-why", text: "You can't join them right now (their privacy settings)" }) : null,
             ].filter(Boolean)); if (beside) card.append(beside); // next to the card, so nothing cuts it off
             card.hidden = false;
-            place(!!uni);
+            place(!!uni); if (stay) { const b = card.querySelector(".roblarx-gc-body"); if (b) b.scrollTop = stay; }
             if (uni && games[uni] === undefined) {
                 games[uni] = null; // asked; filled in when it arrives
                 const got = info => { if (info) games[uni] = info; if (id === asked) draw(); };
@@ -189,13 +190,14 @@
             for (const x of document.querySelectorAll(".roblarx-tile.is-open")) x.classList.remove("is-open");
             if (was) onClose?.();
         }
-        function leave() { clearTimeout(openTimer); pending = null; clearTimeout(closeTimer); closeTimer = setTimeout(() => { if (onCard || card.querySelector(":focus-visible")) away = false; else hide(); }, CLOSE_MS); }
+        const ours = t => card.contains(t) || !!R.more.of(card)?.list.contains(t); // the +n list that came out of the card belongs to it
+        function leave() { clearTimeout(openTimer); pending = null; clearTimeout(closeTimer); closeTimer = setTimeout(() => { if (onCard || R.more.of(card)?.held || card.querySelector(":focus-visible")) away = false; else hide(); }, CLOSE_MS); }
 
         // Open while the pointer is on the card or its tile. Checked on every move, because the card can change size
         // (details arriving) without the pointer ever "entering" or "leaving" it.
         const onMove = e => {
             if (card.hidden) return;
-            onCard = card.contains(e.target);
+            onCard = ours(e.target);
             if (onCard) { clearTimeout(openTimer); pending = null; }
             // Passing over someone else on the way to the card isn't picking them: wait until the mouse stops heading there
             else if (pending && (side === "under" ? e.clientY > lastY : e.clientY < lastY)) { clearTimeout(openTimer); openTimer = setTimeout(openNext, SWITCH_MS); }
@@ -203,7 +205,7 @@
             if (onCard || (tileOf(id) || card).contains(e.target)) { clearTimeout(closeTimer); away = false; } else if (!away && !pending) { away = true; leave(); } // pending = on someone else already: theirs opens instead
         };
         const onGone = () => { onCard = false; if (!card.hidden) leave(); }; // the mouse left the window
-        const onPress = e => { if (!card.hidden && !card.contains(e.target)) hide(); }; // a click anywhere else closes it (and the game next to it)
+        const onPress = e => { if (!card.hidden && !ours(e.target)) hide(); }; // a click anywhere else closes it (and the game next to it)
         document.addEventListener("pointerdown", onPress, true);
         document.addEventListener("pointermove", onMove, { passive: true });
         document.addEventListener("pointerover", onMove, { passive: true }); // also fires when the card changes under a still mouse
@@ -211,7 +213,7 @@
         card.addEventListener("focusin", () => clearTimeout(closeTimer));
         card.addEventListener("focusout", leave);
         const onKey = e => { if (e.key === "Escape") hide(); };
-        const onScroll = () => { if (!card.hidden) hide(); };
+        const onScroll = e => { if (!card.hidden && !(e.target instanceof Node && R.more.of(card)?.list.contains(e.target))) hide(); };
         document.addEventListener("keydown", onKey);
         window.addEventListener("scroll", onScroll, { passive: true });
         // Game details go stale: forget them now and then so a long-open tab shows fresh numbers

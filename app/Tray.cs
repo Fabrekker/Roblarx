@@ -126,6 +126,25 @@ static class Tray
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int how);
     public static string Folder() { return Math.Abs(Core.Folder.ToLowerInvariant().GetHashCode()).ToString(); }
 
+    // "Outdated: Update" in Roblarx's settings: the browser may ask this launcher for one thing, the normal update (Core.Update: only
+    // from our own page, checked like always). Separate from the helper, so it's there without it and with automatic updates off
+    public const string UpdateLink = "com.roblarx.updater.json";
+    static string LinkFile { get { return Path.Combine(Core.Folder, UpdateLink); } }
+    static IEnumerable<string> LinkKeys { get { return Hosts.Select(h => h.Replace("com.roblarx.helper", "com.roblarx.updater")); } }
+    static string LinkAt(string key) { using (var k = Registry.CurrentUser.OpenSubKey(key)) return k == null ? "" : Convert.ToString(k.GetValue("")); }
+    public static void LinkUpdates()
+    {
+        try
+        {
+            if (Core.Site != "https://github.com" || Helper.Api != null || !File.Exists(App)) return; // the automatic checks never touch the real link
+            string want = "{\"name\":\"com.roblarx.updater\",\"description\":\"Roblarx updates\",\"path\":" + new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(App) + ",\"type\":\"stdio\",\"allowed_origins\":[\"chrome-extension://" + Build.ExtensionId + "/\"]}";
+            if (!File.Exists(LinkFile) || File.ReadAllText(LinkFile) != want) File.WriteAllText(LinkFile, want);
+            foreach (var h in LinkKeys) { string at = LinkAt(h); if (at == "" || !File.Exists(at)) using (var k = Registry.CurrentUser.CreateSubKey(h)) k.SetValue("", LinkFile); } // a second copy never takes over the first one's
+        }
+        catch (Exception e) { Core.Note("Couldn't link the Update button: " + e.Message); }
+    }
+    public static void UnlinkUpdates() { try { foreach (var h in LinkKeys) if (string.Equals(LinkAt(h), LinkFile, StringComparison.OrdinalIgnoreCase)) Registry.CurrentUser.DeleteSubKeyTree(h, false); } catch { } }
+
     // Turn on: starts with Windows, the browser can talk to it, and it starts now
     public static void TurnOn()
     {

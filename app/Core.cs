@@ -217,7 +217,7 @@ static class Core
         string app = Path.Combine(Folder, AppName);
         if (!string.Equals(Me, app, StringComparison.OrdinalIgnoreCase))
             for (int tries = 0; ; tries++) { try { File.Copy(Me, app, true); Unblock(app); break; } catch (IOException) { if (tries == 10) throw; Schtasks("/End", "/TN", Task); Thread.Sleep(500); } }
-        Schedule(app);
+        Schedule(app); Tray.LinkUpdates();
         if (wasOff) Schtasks("/Change", "/TN", Task, "/DISABLE");
     }
     static void Unblock(string file) { try { Native.DeleteFile(file + ":Zone.Identifier"); } catch { } } // it's the copy the person just chose to run
@@ -253,9 +253,9 @@ static class Core
     }
     public static void Uninstall()
     {
-        Schtasks("/End", "/TN", Task); Schtasks("/Delete", "/TN", Task, "/F");
+        Tray.UnlinkUpdates(); Schtasks("/End", "/TN", Task); Schtasks("/Delete", "/TN", Task, "/F");
         if (Directory.Exists(Extension) && File.Exists(Path.Combine(Extension, "manifest.json"))) Directory.Delete(Extension, true);
-        foreach (var f in new[] { "state.txt", "updates.log", "app-waiting.txt", "app-updates-on", OldApp, AppName + ".new" }) try { File.Delete(Path.Combine(Folder, f)); } catch { }
+        foreach (var f in new[] { "state.txt", "updates.log", "app-waiting.txt", "app-updates-on", Tray.UpdateLink, OldApp, AppName + ".new" }) try { File.Delete(Path.Combine(Folder, f)); } catch { }
         try { if (Directory.Exists(Helper.Dir)) Directory.Delete(Helper.Dir, true); } catch { }
         try { File.Delete(Path.Combine(Folder, AppName)); Directory.Delete(Folder); } catch { /* this app runs from there: the folder can be deleted by hand */ }
     }

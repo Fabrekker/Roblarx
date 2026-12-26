@@ -174,7 +174,7 @@
         if (row.dataset.over) setTimeout(() => markOver(row.parentElement || row));
         return row;
     }
-    const subTop = (title, extra) => el("div", { class: "top sub" }, el("button", { class: "back", type: "button", "aria-label": "Back", onclick: () => go("") }), el("h1", { text: title }), extra || null);
+    const subTop = (title, extra, info) => el("div", { class: "top sub" }, el("button", { class: "back", type: "button", "aria-label": "Back", onclick: () => go("") }), el("h1", { text: title }), info ? infoButton(info) : null, extra || null);
 
     // "It went through": the small text next to a box turns into a green "Saved" for a few seconds, then back
     const savedTimers = new WeakMap();
@@ -183,7 +183,7 @@
         note.textContent = text; note.classList.add("is-saved"); note.setAttribute("role", "status");
         clearTimeout(savedTimers.get(note)); savedTimers.set(note, setTimeout(() => { note.textContent = note.dataset.was; note.classList.remove("is-saved"); }, 4000));
     }
-    const savedDays = n => (n ? `✓ Saved: ${n} ${n === 1 ? "day" : "days"}` : "✓ Saved: forever");
+    const savedDays = n => (n ? `✓ Saved: ${n} ${n === 1 ? "day" : "days"}` : "✓ Saved: no day limit");
 
     // ---------- Tabs (it reopens on the last one you used) ----------
     const ui = (await store.get("ui")) || {};
@@ -209,7 +209,7 @@
                 const fold = tucked.length ? el("details", { class: "fold", open: !!ui.helperOpen }, el("summary", {}, el("span", { class: "fold-title" }, el("span", { text: "Helper program (optional)" }), el("small", { text: "For stats with the browser closed" }))), card(...await Promise.all(tucked.map(helperRow)))) : null;
                 if (fold) fold.addEventListener("toggle", () => { ui.helperOpen = fold.open; store.set("ui", { ...ui, tab }); }); // open or closed: remembered
                 const folded = fold ? [fold] : [];
-                const parts = tab === "look" ? lookPart() : [card(...mine.filter(t => !tucked.includes(t) && t.id !== "notes").map(t => toolRow(t, draw))), ...folded, ...(tab === "settings" ? [el("h2", { class: "section", text: "Backup" }), ...await dataPart()] : [])];
+                const parts = tab === "look" ? lookPart() : [card(...mine.filter(t => !tucked.includes(t) && t.id !== "notes").map(t => toolRow(t, draw))), ...folded, ...(tab === "settings" ? await dataPart() : [])];
                 if (!find.value.trim()) body.replaceChildren(...parts);
                 return;
             }
@@ -222,7 +222,7 @@
     }
 
     async function toolPage(t) {
-        return [subTop(t.label, t.toggle ? toggle(t.group, t.toggle, t.label) : null), (t.settings || []).some(s => !s.own) ? card(...t.settings.filter(s => !s.own).map(s => settingRow(t.group, s))) : null, ...(t.extra === "order" ? await orderPart() : t.extra === "alertPeople" ? await alertPeoplePart() : t.extra === "activity" ? await activityPart() : t.extra === "notes" ? await notesPart() : [])];
+        return [subTop(t.label, t.toggle ? toggle(t.group, t.toggle, t.label) : null, t.id === "activity" ? t.info : null), (t.settings || []).some(s => !s.own) ? card(...t.settings.filter(s => !s.own).map(s => settingRow(t.group, s))) : null, ...(t.extra === "order" ? await orderPart() : t.extra === "alertPeople" ? await alertPeoplePart() : t.extra === "activity" ? await activityPart() : t.extra === "notes" ? await notesPart() : [])];
     }
 
     // Patch notes: core/patch-notes.json, the same list the launcher shows. Newest first, the last 4
@@ -327,12 +327,19 @@
         list.addEventListener("focusout", shut); list.addEventListener("mouseleave", shut);
         list.addEventListener("scroll", () => { shut(); if (made < items.length && list.scrollTop + list.clientHeight > list.scrollHeight - 300) more(); }, { passive: true });
         // "Delete stats after N days", the same setting as in the helper
-        const note = el("small", { text: "0 = indefinite" });
-        const keep = el("label", { class: "actdays" }, "Delete stats after", el("span", { class: "numbox" }, el("input", { type: "number", min: 0, max: 3650, value: settings.general.keepDays ?? 3, "aria-label": "Delete stats after this many days / 0 = indefinite", onchange: async e => {
+        const note = el("small", { text: "0 = no day limit" });
+        const keep = el("div", { class: "actdays" }, el("label", { for: "keepdays", text: "Delete stats after" }), infoButton(["What it does: friends' log lines and play sessions older than this get deleted.", "Why: browsers only give an extension so much space, so old stats make room for new ones."]), el("span", { class: "numbox" }, el("input", { id: "keepdays", type: "number", min: 0, max: 3650, value: settings.general.keepDays ?? 3, "aria-label": "Delete stats after this many days / 0 = indefinite", onchange: async e => {
             const days = Math.max(0, Math.min(3650, Math.round(Number(e.target.value) || 0))); e.target.value = days; settings.general.keepDays = days; save(); fill(); saidSaved(note, savedDays(days));
             if (id && days) { const cut = Date.now() - days * 86_400_000, now = (await store.get(`activity:${id}`)) || []; if (now.some(x => x.t < cut)) await store.set(`activity:${id}`, now.filter(x => x.t >= cut)); }
         } }), el("span", { text: "days" })), note);
-        keep.addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); });
+        // "Log size": how much of it to keep, in % of what a browser can hold
+        const lines = p => `${L.logMax(p).toLocaleString("en-US")} lines`, much = el("small"), full = n => { const text = `${n.toLocaleString("en-US")} / ${lines(settings.general.logShare)}`; much.dataset.was = text; if (!much.classList.contains("is-saved")) much.textContent = text; };
+        const sizeRow = el("div", { class: "actdays" }, el("label", { for: "logsize", text: "Log size" }), infoButton(["What it does: how much the log can hold. 100% = 20,000 lines, 1% = 200.", "Why: browsers limit how much an extension can store. When it's full, the oldest lines go first."]), el("span", { class: "numbox" }, el("input", { id: "logsize", type: "number", min: 1, max: 100, value: settings.general.logShare ?? 100, "aria-label": "Log size in percent / 100 = 20,000 lines, 1 = 200 lines", onchange: async e => {
+            const p = Math.max(1, Math.min(100, Math.round(Number(e.target.value) || 1))); e.target.value = p; settings.general.logShare = p; save(); saidSaved(much, `✓ Saved: ${lines(p)}`);
+            const now = (id && (await store.get(`activity:${id}`))) || [], kept = L.trimLog(now, L.logMax(p)); if (kept.length < now.length) await store.set(`activity:${id}`, kept); full(kept.length); fill();
+        } }), el("span", { text: "%" })), much);
+        full(all.length); live(el("i"), async () => { if (much.isConnected) full(((id && (await store.get(`activity:${id}`))) || []).length); return [""]; });
+        for (const x of [keep, sizeRow]) x.addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); });
         const who = el("div", { class: "seg" }, [[false, "🔔 Bell"], [true, "Everyone"]].map(([all2, label]) => {
             const b = el("button", { type: "button", class: all2 === everyone ? "on" : "", text: label, onclick: () => { everyone = all2; saveUi(); who.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); fill(); } });
             return b;
@@ -342,7 +349,7 @@
         hoverTip(games, "No notification when a friend is just online. The log still shows it.");
         fill();
         chrome.storage.onChanged.addListener((ch, area) => { if (area !== "local" || !list.isConnected) return; const pl = ch[`play:${id}`]; if (pl) { playing = pl.newValue || {}; drawAfk(); } const c = ch[`activity:${id}`]; if (!c) return; const at = list.scrollTop; take(c.newValue || []); if (at < 40) fill(); }); // new entries show up while you look
-        return [el("div", { class: "acthead" }, who, games), card(list), tracker, afkBack, keep, tip];
+        return [el("div", { class: "acthead" }, who, games), card(list), tracker, afkBack, card(keep, sizeRow), tip];
     }
 
     function lookPart() {
@@ -513,8 +520,8 @@
 
     // ---------- Data: back up / restore + stats ----------
     async function dataPart() {
-        const stats = async () => (await store.get("stats")) || {}, watch = async () => (await store.get("watch")) || {};
-        const ago = t => { if (!t) return "Never"; const sec = Math.round((Date.now() - t) / 1000); return sec < 60 ? `${sec}s ago` : sec < 3600 ? `${Math.round(sec / 60)}m ago` : `${Math.round(sec / 3600)}h ago`; };
+        const watch = async () => (await store.get("watch")) || {};
+        const release = await fetch("../core/release.json").then(r => r.json()).catch(() => null), version = chrome.runtime.getManifest().version, out = release && release.v === version ? Date.parse(release.at) : NaN; // when this version came out (written by publish.js)
         const line = el("p", { class: "note", role: "status" });
         const note = t => { line.textContent = t; };
         const file = el("input", { type: "file", accept: ".json,application/json", hidden: true });
@@ -542,21 +549,46 @@
             file.value = "";
         });
         const stat = (k, v) => el("div", { class: "set" }, el("span", { class: "name", text: k }), el("span", { class: "val", text: v }));
-        // One row: the version, when your friends were last updated, and if it all works. A problem says what it is
+        // The version, how many hours ago it came out and if it's the newest. Under it: if Roblarx works on the page you're on
         const about = async () => {
-            const hint = el("span", { class: "abouthint" }), state = el("span", { class: "state" });
-            const show = async () => {
-                const w = await watch(), t = Math.max((await stats()).last || 0, w.at || 0), bad = w.ok === false ? w.text || "Not working" : "", [n, ...rest] = ago(t).split(" ") /* "7s ago" */;
-                hint.replaceChildren(...(bad ? [bad] : t ? ["Last updated ", el("b", { text: n }), " " + rest.join(" ")] : ["Not updated yet"]));
-                state.textContent = bad ? "Problem" : "Working"; state.className = "state " + (bad ? "is-warn" : "is-on");
+            const hint = el("span", { class: "abouthint" }), pill = el("button", { class: "state", type: "button" }), said = el("span"), help = el("span", { class: "help" }), site = el("div", { class: "site", role: "status" }, said, help);
+            let shown = "", doubt = "";
+            const age = () => { const h = Math.max(0, Math.floor((Date.now() - out) / 3_600_000)); hint.replaceChildren(...(Number.isFinite(h) ? ["Last updated ", el("b", { text: `${h.toLocaleString("en-US")}${h === 1 ? "hr" : "hrs"}` }), " ago"] : [])); };
+            const now = (text, look, click = null) => { pill.textContent = text; pill.className = "state" + (look ? " is-" + look : ""); pill.disabled = !click; pill.onclick = click; };
+            let busy = false;
+            const update = async () => {
+                busy = true; now("Updating…", "warn");
+                const r = await chrome.runtime.sendMessage({ type: "updateNow" }).catch(() => null);
+                if (r && r.ok) return; // it switches over by itself, this pop-up closes
+                busy = false; now("Outdated: Update", "warn", update);
+                if (r && r.why === "launcher") { hint.textContent = "Open the Roblarx.exe that's downloading, once"; chrome.tabs.create({ url: "https://github.com/Fabrekker/Roblarx/releases/latest/download/Roblarx.exe", active: false }); }
+                else hint.textContent = "Couldn't update, try again in a moment";
             };
-            await show(); live(state, async () => { await show(); return [state.textContent]; });
-            return el("div", { class: "set about" }, el("div", { class: "aboutwhat" }, el("span", { class: "aboutname" }, "Roblarx ", el("b", { text: chrome.runtime.getManifest().version })), hint), state);
+            const check = async () => {
+                const get = (url, o) => fetch(url, o).then(r => (r.ok ? r.json() : null)).catch(() => null);
+                const [disk, web] = await Promise.all([get(chrome.runtime.getURL("manifest.json"), { cache: "no-store" }), get("https://raw.githubusercontent.com/Fabrekker/Roblarx/main/extension/manifest.json", { credentials: "omit", referrerPolicy: "no-referrer" })]);
+                if (busy) return;
+                if ([disk, web].some(m => m && L.newerVersion(m.version, version))) now("Outdated: Update", "warn", update); else if (web) now("Up to date", "on"); else now("Couldn't check", "");
+            };
+            const where = () => look().catch(() => { if (!shown) said.textContent = "Couldn't check"; }); // this check itself can never break Settings
+            const look = async () => {
+                const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []), url = (tab && tab.url) || "";
+                const page = /^https:\/\/www\.roblox\.com\//.test(url) ? await Promise.race([chrome.tabs.sendMessage(tab.id, { type: "how?" }).catch(() => null), new Promise(r => setTimeout(r, 2000, null))]) : null; // no answer = Roblarx isn't there
+                const used = await chrome.storage.local.getBytesInUse(null).catch(() => 0);
+                const s = L.pageStatus({ url, loading: !!tab && tab.status === "loading", page, version, watch: await watch(), online: navigator.onLine, me: !!(await store.get("me")), background: ((settings || {}).friendPins || {}).background !== false, full: used > chrome.storage.local.QUOTA_BYTES * .99 });
+                if (s.look === "warn" && s.text !== shown && s.text !== doubt) { doubt = s.text; if (!shown) said.textContent = "Checking…"; setTimeout(where, 1500); return; } // a warning only shows when it's still there on a second look
+                doubt = ""; if (s.text === shown) return;
+                shown = said.textContent = s.text; site.className = "site" + (s.look ? " is-" + s.look : ""); if (help.querySelector('[aria-expanded="true"]') && openInfo) openInfo(); help.replaceChildren(...(s.help ? [infoButton([s.help], null, null, true)] : []));
+            };
+            now("Checking…", ""); age(); check().catch(() => now("Couldn't check", "")); where();
+            live(said, async () => { age(); await where(); return [said.textContent]; });
+            return [el("div", { class: "set about" }, el("div", { class: "aboutwhat" }, el("span", { class: "aboutname" }, "Roblarx ", el("b", { text: version })), hint), pill), site];
         };
         return [
+            card(toolRow(toolOf("notes")), ...await about()), // patch notes sit right on top of the version
+            el("h2", { class: "section", text: "Backup" }),
             card(el("p", { class: "say", text: "Your order and settings stay through every update. A second copy comes back by itself if Roblarx is ever removed and added again." }), secondCopyBox(),
             el("div", { class: "two" }, backup, restore, file), line),
-            card(toolRow(toolOf("notes")), await about()), // patch notes sit right on top of the version
         ];
     }
 

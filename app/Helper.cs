@@ -305,20 +305,47 @@ static class Helper
         var us = System.Globalization.CultureInfo.GetCultureInfo("en-US"); var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Func<Dictionary<string, object>, DateTime> when = d => new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(Convert.ToDouble(d["t"])).ToLocalTime();
         Action<string, IEnumerable<string>> write = (name, lines) => { written.Add(name); File.WriteAllText(Path.Combine(dir, name), string.Join("\r\n", lines) + "\r\n", new UTF8Encoding(true)); };
-        foreach (var day in Activity().GroupBy(d => when(d).Date))
+        Action<DateTime, IEnumerable<Dictionary<string, object>>> writeDay = (date, day) =>
         {
-            var lines = new List<string> { "Roblarx activity log", day.Key.ToString("dddd, MMMM d, yyyy", us), "" };
+            var lines = new List<string> { "Roblarx activity log", date.ToString("dddd, MMMM d, yyyy", us), "" };
             foreach (var d in day.OrderBy(x => Convert.ToInt64(x["t"])))
             {
                 lines.Add(when(d).ToString("hh:mm:ss tt", us) + "   " + Convert.ToString(d["name"]) + " " + Convert.ToString(d["what"]) + (d.ContainsKey("bell") && (bool)d["bell"] ? "   (bell)" : ""));
                 if (d.ContainsKey("sub")) lines.Add("              " + Convert.ToString(d["sub"]));
             }
-            write(day.Key.ToString("yyyy-MM-dd dddd", us) + ".txt", lines);
+            write(date.ToString("yyyy-MM-dd dddd", us) + ".txt", lines);
+        };
+        if (Directory.Exists(P("old"))) foreach (var f in Directory.GetFiles(P("old"), "*.jsonl")) // days that moved out of the log: written once, they don't change anymore
+        {
+            var date = DayOf(f); if (date == DateTime.MaxValue) continue; string name = date.ToString("yyyy-MM-dd dddd", us) + ".txt";
+            if (File.Exists(Path.Combine(dir, name)) && File.GetLastWriteTimeUtc(Path.Combine(dir, name)) >= File.GetLastWriteTimeUtc(f)) { written.Add(name); continue; }
+            var rows = new List<Dictionary<string, object>>(); foreach (var l in File.ReadLines(f)) try { var d = Json.Deserialize<Dictionary<string, object>>(l); Convert.ToInt64(d["t"]); rows.Add(d); } catch { }
+            writeDay(date, LogLines(rows.OrderBy(d => Convert.ToInt64(d["t"])).ToList()));
         }
+        foreach (var day in Activity().GroupBy(d => when(d).Date)) if (!written.Contains(day.Key.ToString("yyyy-MM-dd dddd", us) + ".txt")) writeDay(day.Key, day);
         var own = new List<string> { "What the helper itself did (newest last)", "" }; try { own.AddRange(File.ReadLines(P("helper.log")).Reverse().Take(2000).Reverse()); } catch { }
         write("Helper.txt", own);
         foreach (var f in Directory.GetFiles(dir, "*.txt")) if (!written.Contains(Path.GetFileName(f))) File.Delete(f); // days that are gone from the log
         return dir;
+    }
+    // A log over 50,000 lines: the oldest whole days move to a file of their own (helper\old\2026-12-18.jsonl), so the log stays
+    // quick and nothing is ever dropped. First the day's file is written, then the lines leave the log: stopping halfway loses nothing
+    static DateTime When(long t) { return new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(t).ToLocalTime(); }
+    static DateTime DayOf(string file) { DateTime d; string n = Path.GetFileName(file); return n.Length >= 10 && DateTime.TryParseExact(n.Substring(0, 10), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out d) ? d : DateTime.MaxValue; }
+    static List<string> PutAway(List<string> lines)
+    {
+        var days = lines.GroupBy(l => When(Convert.ToInt64(Json.Deserialize<Dictionary<string, object>>(l)["t"])).Date).OrderBy(g => g.Key).ToList(); int left = lines.Count; var gone = new HashSet<DateTime>();
+        Directory.CreateDirectory(P("old"));
+        foreach (var day in days)
+        {
+            if (left <= 40000 || day.Key >= DateTime.Today) break;
+            string file = Path.Combine(P("old"), day.Key.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + ".jsonl");
+            var all = (File.Exists(file) ? File.ReadAllLines(file) : new string[0]).Concat(day).Distinct().ToList();
+            Save(file, string.Join(Environment.NewLine, all) + Environment.NewLine);
+            if (File.ReadAllLines(file).Length != all.Count) break; // not all of it is there: it stays in the log
+            gone.Add(day.Key); left -= day.Count();
+        }
+        return days.Where(g => !gone.Contains(g.Key)).SelectMany(g => g).ToList();
     }
     static void PruneOnly()
     {
@@ -330,8 +357,9 @@ static class Helper
             {
                 var all = File.ReadAllLines(P("activity.jsonl"));
                 var keep = all.Where(l => { try { return Convert.ToInt64(Json.Deserialize<Dictionary<string, object>>(l)["t"]) >= cut; } catch { return false; } }).ToList();
-                if (keep.Count > 50000) keep = keep.Skip(keep.Count - 50000).ToList();
-                if (keep.Count != all.Length) File.WriteAllLines(P("activity.jsonl"), keep);
+                if (keep.Count > 50000) keep = PutAway(keep);
+                if (keep.Count != all.Length) Save(P("activity.jsonl"), string.Join(Environment.NewLine, keep) + (keep.Count > 0 ? Environment.NewLine : ""));
+                if (days > 0 && Directory.Exists(P("old"))) foreach (var f in Directory.GetFiles(P("old"), "*.jsonl")) if (DayOf(f) < When(cut).Date) File.Delete(f); // "Delete stats after" counts for these too
             });
         }
         catch { }
@@ -863,8 +891,9 @@ static class Helper
     }
     static Dictionary<string, object> Answer(Dictionary<string, object> msg)
     {
+        object ty; if (msg.TryGetValue("type", out ty) && Convert.ToString(ty) == "update") { Core.Update(null); return new Dictionary<string, object> { { "version", Convert.ToString(Core.Installed()) } }; } // the "Update" button: nothing in the message is used
         Directory.CreateDirectory(Dir);
-        object ty; if (msg.TryGetValue("type", out ty) && Convert.ToString(ty) == "notify") // "Override browser notifications": the browser noticed it, we show it
+        if (msg.TryGetValue("type", out ty) && Convert.ToString(ty) == "notify") // "Override browser notifications": the browser noticed it, we show it
         {
             Func<string, string> part = k => { object v; string s = msg.TryGetValue(k, out v) && v != null ? Convert.ToString(v) : ""; return s.Length > 200 ? s.Substring(0, 200) : s; };
             bool ok = SendsAll && Regex.IsMatch(part("id"), @"^\d{1,19}$") && part("title") != "" && Popup.Send(part("id"), part("title"), part("sub"), part("small")) == "";

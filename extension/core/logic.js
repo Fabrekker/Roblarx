@@ -306,6 +306,8 @@
     // takes that line out again. Everything else stays in the log, always. The helper has the same rule (Helper.cs, Settle)
     const BLINK = 20_000, inPlace = (x, y) => !!x && x.kind === "game" && x.k === y.k && (x.sub || "") === (y.sub || ""), afkLine = e => L.isAfkPlace(e.sub) || L.isAfk(e.game);
     // A full log: the oldest entries go, your bell people's last
+    // "Log size" in %: 100% = 20,000 lines (about 3 MB of the 10 MB a browser gives an extension), 1% = 200
+    L.logMax = share => Math.round(200 * Math.max(1, Math.min(100, Number(share ?? 100) || 1)));
     L.trimLog = function (list, max) {
         let over = list.length - max; if (over <= 0) return list;
         const kept = list.filter(e => e.bell || over-- <= 0);
@@ -610,6 +612,7 @@
             /^badges\.roblox\.com\/v1\/users\/\d+\/badges(\/awarded-dates)?$/,
             /^games\.roblox\.com\/v1\/games(\/votes)?$/,
             /^apis\.roblox\.com\/universes\/v1\/places\/\d+\/universe$/, // which game a badge's place belongs to
+            /^economy\.roblox\.com\/v2\/assets\/\d+\/details$/, // a sub-place's name when that list doesn't have it
             /^develop\.roblox\.com\/v1\/universes\/\d+\/places$/, // the public list of a game's places (sub-place names)
         ],
         POST: [/^users\.roblox\.com\/v1\/users$/, /^presence\.roblox\.com\/v1\/presence\/users$/, /^thumbnails\.roblox\.com\/v1\/batch$/],
@@ -618,6 +621,42 @@
         let u;
         try { u = new URL(url); } catch { return false; }
         return u.protocol === "https:" && !u.port && !u.username && (ALLOWED[String(method).toUpperCase()] || []).some(r => r.test(u.host + u.pathname));
+    };
+    // Is version a newer than b? ("0.12.0" is newer than "0.11.99")
+    L.newerVersion = (a, b) => { const p = v => (/^\d+(\.\d+){0,3}$/.test(v || "") ? v.split(".").map(Number) : null), x = p(a), y = p(b); if (!x || !y) return false; for (let i = 0; i < 4; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+    // The bar under the version: does Roblarx work on the page you're on, and if not, what's wrong (the worst thing first).
+    // page = what the page itself answered (content.js), null = no answer
+    const PARTS = { friendPins: "The friends list", homeLayout: "The Home layout", continueLive: "Continue live", joinPop: "The Join window", activityLook: "The new look", quickCards: "Quick Play", myPlaytime: "My Playtime", robuxUsd: "Robux prices", searchTop: "Search", serverPick: "Server picks", servers: "The server list" };
+    L.pageStatus = ({ url = "", loading = false, page = null, version = "", watch = {}, online = true, me = true, background = true, full = false, now = Date.now() }) => {
+        const HELP = [[/loading|working/, "Refresh the page and check if it helps"], [/Older version/, "Refresh the page to get the new one"], [/internet/, "Check your Wi-Fi or cable"], [/signed in/, "Sign in on roblox.com"], [/slow down/, "Wait a few minutes, it goes on by itself"], [/full/, "Lower \"Delete stats after\" in Settings"], [/./, "Wait a few minutes, Roblox may be having problems"]];
+        const bad = text => ({ text, look: "warn", help: HELP.find(h => h[0].test(text))[1] }); // the bar says what's wrong, its i has one short tip
+        if (!/^https:\/\/www\.roblox\.com\//.test(url)) return { text: /^https:\/\/([a-z0-9-]+\.)*roblox\.com\//.test(url) ? "Roblarx isn't used on this Roblox page" : "Roblox.com not detected", look: "" };
+        if (!online) return bad("No internet");
+        if (loading && !(page && page.started)) return { text: "Loading…", look: "" };
+        if (!page || !page.started) return page && now - page.since < 5000 ? { text: "Loading…", look: "" } : bad("Roblarx isn't loading");
+        if (page.version !== version) return bad("Older version on this page");
+        const broke = [...new Set(page.broke || [])];
+        if (broke.length) return bad(`${broke.length > 1 ? `${broke.length} parts of Roblarx aren't` : `${PARTS[broke[0]] || "A part of Roblarx"} isn't`} working`);
+        if (full) return bad("Storage is full, new stats can't be saved");
+        if (page.slow) return bad("Roblox said slow down");
+        if (background && watch.ok === false && now - watch.at < 15 * 60_000) { if (watch.text !== "Open Roblox once") return bad(watch.text || "Friends can't be checked"); if (!me) return bad("Not signed in"); }
+        return { text: "Working on roblox.com", look: "on" };
+    };
+    L.LISTED = 2000; // above this it's only "2,000+": Roblox doesn't list every server of a giant game, and where it stops differs (143,000 playing: about 2,000 listed, 303,000 playing: more than 3,300)
+    // How many public servers a game has. near = the ones loaded so far, far = the hundred from the other end of the list, players = everyone in the game
+    L.serverTotal = (near, far, players, { done = false, fresh = true } = {}) => {
+        const num = n => n.toLocaleString("en-US"), say = (servers, exact) => { const pages = Math.max(1, Math.ceil(servers / 10)), a = exact ? "" : "~"; return { servers, pages, exact, text: `${a}${num(pages)} (${a}${num(servers)} ${servers === 1 ? "server" : "servers"})` }; };
+        const atLeast = n => ({ servers: n, pages: Math.ceil(n / 10), exact: null, text: `${num(Math.ceil(n / 10))}+ (${num(n)}+ servers)` });
+        const have = near.length, ids = new Set(near.map(s => s.id)), rest = far.filter(s => !ids.has(s.id)), both = have + rest.length;
+        if (done) return say(have, true);
+        if (rest.length < far.length) return say(both, fresh); // the two ends meet: that's all of them
+        const left = players - [...near, ...rest].reduce((n, s) => n + s.playing, 0);
+        if (!far.length || !(players > 0)) return atLeast(have);
+        const sorted = list => list.map(s => s.playing).sort((a, b) => a - b), n = sorted(near), f = sorted(far), full = n[n.length >> 1] >= f[f.length >> 1];
+        const hi = full ? n[0] : f[0], lo = full ? f[f.length - 1] : n[n.length - 1], between = Math.max(1, (hi + lo) / 2); // the ones in the middle are as full as something between the two ends
+        const servers = both + Math.max(0, left) / between; if (servers > L.LISTED) return atLeast(Math.max(L.LISTED, have));
+        const step = servers >= 500 ? 50 : 10;
+        return say(Math.max(both + 1, Math.round(servers / step) * step), false);
     };
     // Hard speed limit: how long to wait so no 60 seconds ever hold more than `max` requests (times = past requests)
     L.waitForSlot = (times, now, max = 60) => {

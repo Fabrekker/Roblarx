@@ -20,7 +20,6 @@ static class App
     [STAThread]
     static int Main(string[] args)
     {
-        if (args.Length > 0 && args[0].StartsWith("chrome-extension://")) { Helper.Bridge(); return 0; } // the browser talking to the helper
         string mode = "", shots = null, at = null;
         for (int i = 0; i < args.Length; i++)
         {
@@ -33,15 +32,17 @@ static class App
             else if (args[i] == "--shots") { shots = next; i++; }
             else if (args[i].StartsWith("--")) mode = args[i]; // other words (like people's IDs for --helper-check) are not commands
         }
+        if (args.Length > 0 && args[0].StartsWith("chrome-extension://")) { Helper.Bridge(); return 0; } // the browser talking to the helper, or its "Update" button
         try
         {
-            if (mode == "--update") { Core.Update(null); return 0; }
+            if (mode == "--update") { Tray.LinkUpdates(); Core.Update(null); return 0; }
             if (mode == "--install") { Core.Install(null); Console.WriteLine("installed " + Core.Installed()); return 0; }
             if (mode == "--switch") { Core.AutoUpdates = !Core.AutoUpdates; Console.WriteLine(Core.AutoUpdates ? "ON" : "OFF"); return 0; }
             if (mode == "--helper-take") { Helper.Take(); return 0; } // for the automatic checks: take over what Roblarx last said, without looking anyone up
             if (mode == "--clock-rule") { foreach (var l in File.ReadAllLines(args[args.Length - 1])) { var p = l.Split(','); Console.Write(Helper.TakeTheirs(long.Parse(p[0]), p[1] == "1", long.Parse(p[2]), long.Parse(p[3]), p[4] == "1", long.Parse(p[5])) ? "1" : "0"); } return 0; } // for the automatic checks: the same answer as Roblarx's rule
             if (mode == "--afk-now") { foreach (var a in Helper.AfkNow(true)) Console.WriteLine(a[0] + "|" + a[1] + "|" + a[2] + "|" + a[3] + "|" + a[4]); return 0; } // for the automatic checks
             if (mode == "--test-text") { Console.WriteLine(string.Join("|", Helper.TestLookup())); return 0; } // for the automatic checks: what the test says, without showing it
+            if (mode == "--prune") { Helper.Prune(); return 0; } // for the automatic checks
             if (mode == "--write-logs") { Console.WriteLine(Helper.WriteLogs()); return 0; } // for the automatic checks
             if (mode == "--uninstall") { Tray.TurnOff(); Core.Uninstall(); return 0; }
             if (mode == "--helper" || mode == "--helper-takeover") return Tray.RunTray(mode == "--helper-takeover"); // takeover = after an update: replaces the one that's running
@@ -54,6 +55,7 @@ static class App
         // Only one Roblarx at a time: opening it takes the place of every older one (Tray.cs)
         bool opened = shots == null && at == null && (mode == "" || mode == "--helper-setup" || mode == "--main-menu");
         if (opened && Tray.ShowIfInstalling()) return 0;
+        if (opened) Tray.LinkUpdates();
         Win.shotsMode = shots;
         var win = new Win();
         if (shots != null) { win.Shots(shots); return 0; }
@@ -382,14 +384,15 @@ class Win : Window
         var extInfo = InfoDot(new[] {
             "Updates Roblarx itself: the extension in your browser. New versions arrive within a few minutes, get checked first (only lookups on roblox.com, nothing extra allowed), and your browser switches over by itself.",
             "Your order, colors and settings stay through every update.",
-            "Off: Roblarx stays on the version you have. The launcher updates below use the same check, so they pause too." }, out extTip);
+            "Off: Roblarx stays on the version you have until you press Update in its settings. The launcher updates below use the same check, so they pause too." }, out extTip);
         shotExtTip = extTip;
         row.Children.Add(new StackPanel { Margin = new Thickness(0, 0, 14, 0), Children = { new StackPanel { Orientation = Orientation.Horizontal, Children = { T("Automatic extension updates", 14, true, Ink, new Thickness(0)), extInfo } }, T("Keeps Roblarx in your browser up to date by itself", 12.5, false, Quiet, new Thickness(0, 1, 0, 0)) } });
         var foot = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 0) };
         foot.Children.Add(Btn("How to add it to a browser", false, Add)); var hp = Btn(Tray.Enabled ? "Helper: on" : "Helper (optional)", false, HelperScreen); hp.Margin = new Thickness(8, 0, 0, 0); foot.Children.Add(hp); var un = Btn("Uninstall", false, Remove); un.Margin = new Thickness(8, 0, 0, 0); foot.Children.Add(un);
         var r = Img(Art.R(false), 80);
         tall = true;
-        Show(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(40, 0, 40, 30), Children = { r, T("Roblarx is installed", 24, true, Ink, new Thickness(0, 10, 0, 0), TextAlignment.Center), T("Version " + Core.Installed(), 14, false, Quiet, new Thickness(0, 2, 0, 18), TextAlignment.Center), Box(row, new Thickness(0)), Box(LauncherPart(), new Thickness(0, 10, 0, 0)), foot } });
+        Show(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(40, 0, 40, 30), Children = { r, T("Roblarx is installed", 24, true, Ink, new Thickness(0, 10, 0, 0), TextAlignment.Center), T("Version " + Core.Installed(), 14, false, Quiet, new Thickness(0, 2, 0, 18), TextAlignment.Center), Box(row, new Thickness(0)), Box(LauncherPart(), new Thickness(0, 10, 0, 0)),
+            T("Keep the launcher to receive updates, whether manually or automatically", 12.5, false, Quiet, new Thickness(0, 14, 0, 0), TextAlignment.Center), foot } });
         Pop(r, .5, 520, -16);
         menu = "--main-menu";
     }
@@ -405,7 +408,7 @@ class Win : Window
         TextBlock tipText;
         var info = InfoDot(new[] {
             "Two kinds of updates: Automatic extension updates (above) update Roblarx in your browser. This one updates the launcher: this app, which also runs the helper.",
-            "It turns on by itself when you log in on the helper. Not using the helper? Leave it off: the launcher only matters for the helper.",
+            "It turns on by itself when you log in on the helper. Not using the helper? Leave it off: Roblarx in your browser still gets its updates.",
             "How it updates: every couple of minutes the launcher checks Roblarx's GitHub page. When there's a newer launcher, it downloads it and checks it against the fingerprint published with it (anything that doesn't match is refused), then swaps it in quietly: no window, no pop-up, and only while you're not using it.",
             "Why: the launcher runs the helper. Updates keep the helper working with new Roblarx versions and bring fixes.",
             "Off: nothing changes by itself. Use Check for updates whenever you like. It uses the same check as Automatic extension updates above, so it only works while that one is on." }, out tipText);
@@ -671,8 +674,8 @@ class Win : Window
         // "Delete stats after N days", the same setting as in Roblarx (Settings > Activity log settings). Used when you press Enter or
         // click away, never while typing (so "1" on the way to "14" deletes nothing)
         var days = new TextBox { Text = (shotActivity != null ? 7 : Helper.KeepDays).ToString(), Width = 46, Height = 24, MaxLength = 4, TextAlignment = TextAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Background = C("#121215"), Foreground = Ink, BorderBrush = Line, CaretBrush = Ink, FontSize = 12.5, Margin = new Thickness(7, 0, 7, 0) };
-        var note = T("0 = indefinite", 12, false, Quiet, new Thickness(10, 3, 0, 0)); var back = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
-        back.Tick += (x, e) => { back.Stop(); note.Text = "0 = indefinite"; note.Foreground = Quiet; };
+        var note = T("0 = never deleted", 12, false, Quiet, new Thickness(10, 3, 0, 0)); var back = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        back.Tick += (x, e) => { back.Stop(); note.Text = "0 = never deleted"; note.Foreground = Quiet; };
         Action<int> saved = n => { note.Text = n == 0 ? "✓ Saved: forever" : "✓ Saved: " + n + (n == 1 ? " day" : " days"); note.Foreground = C("#7ee2a8"); back.Stop(); back.Start(); }; // "it went through"
         Action<bool> keep = enter => { int n; if (!int.TryParse(days.Text.Trim(), out n) || n < 0) { days.Text = Helper.KeepDays.ToString(); return; } n = Math.Min(n, 3650); days.Text = n.ToString(); if (n == Helper.KeepDays) { if (enter) saved(n); return; } Helper.KeepDays = n; Helper.Prune(); fill(); saved(n); };
         days.PreviewTextInput += (x, e) => e.Handled = !e.Text.All(char.IsDigit); days.LostKeyboardFocus += (x, e) => keep(false); days.KeyDown += (x, e) => { if (e.Key == Key.Enter) keep(true); }; if (shotSaved) saved(7);

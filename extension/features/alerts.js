@@ -25,9 +25,9 @@
                 el("span", { class: "roblarx-alert-pic is-small" }, i.head ? el("img", { src: i.head, alt: "" }) : (i.name || "?").slice(0, 1).toUpperCase()),
                 el("span", { class: "roblarx-alert-what" }, el("b", { text: i.name }), " " + (i.text || L.alertText(i, i.name, i.withName)).slice(String(i.name).length + 1), L.subText(i) ? el("small", { class: "roblarx-alert-place", text: L.subText(i) }) : null),
                 el("span", { class: "roblarx-alert-when", text: L.clockText(i.at) }))),
-            more > 0 ? el("div", { class: "roblarx-alert-sub", text: `+${more} more` }) : null);
+            more > 0 ? R.more(more, { key: "missed", title: "While you were away", people: items.slice(5).map(i => ({ id: i.id, name: i.name, head: i.head, text: (i.text || L.alertText(i, i.name, i.withName)).slice(String(i.name).length + 1) + " / " + L.clockText(i.at) })), cls: "roblarx-alert-sub", text: `+${more} more` }) : null);
         holder().prepend(card);
-        setTimeout(() => card.isConnected && card.classList.add("is-gone"), 20000); setTimeout(() => card.remove(), 20300);
+        const end = () => { if (R.more.of(card)) return setTimeout(end, 2000); card.classList.add("is-gone"); setTimeout(() => card.remove(), 300); }; setTimeout(end, 20000); // not while its list is open
     }
     function show(a) {
         holder();

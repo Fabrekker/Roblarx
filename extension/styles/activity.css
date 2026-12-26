@@ -302,7 +302,7 @@ html.rxsv-loading :is(#rbx-public-running-games,#rbx-public-game-server-item-con
 .rx-card-friends .rx-copy-stats{display:block;position:static;min-height:20px;margin:0}
 .rx-card-friends .rx-friend-strip{margin-top:1px}
 .rx-friend-menu{position:fixed;z-index:2147483600;box-sizing:border-box;width:min(195px,calc(100vw - 16px));max-height:min(310px,calc(100vh - 16px));overflow-y:auto;border-radius:12px;border:1px solid var(--rx-border);background:var(--rx-surface);color:var(--rx-text);padding:12px;box-shadow:0 6px 18px #0004;font:600 14px/1.3 "Segoe UI",sans-serif}
-.rx-friend-menu a{display:flex;gap:8px;align-items:center;padding:6px 2px;color:inherit;font-size:13px;border-radius:6px}
+.rx-friend-menu a{text-decoration:none;display:flex;gap:8px;align-items:center;padding:6px 2px;color:inherit;font-size:13px;border-radius:6px}
 .rx-friend-menu a:hover{background:var(--rx-raised)}
 .rx-friend-menu a>span:last-child{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .rx-friend-menu .rx-face{flex:none}
@@ -350,7 +350,7 @@ html.rxsv-loading :is(#rbx-public-running-games,#rbx-public-game-server-item-con
 .rxsv .cards .grid article{display:flex;flex-direction:column;align-items:stretch;gap:10px;min-height:0;padding:16px;border:0;border-radius:var(--radius-medium,8px);background:var(--color-shift-200,var(--o-surface))}
 .rxsv .cards .grid article:has(.avatars:not(:empty)){min-height:0}
 .rxsv .cards .grid article>.join{margin-top:auto;border-radius:var(--radius-medium,8px);display:flex;align-items:center;justify-content:center;height:38px;box-sizing:border-box;padding:0 9px;font-size:15px;line-height:20px;font-weight:600;border:0}
-.rxsv .cards .grid article>.join:disabled{background:var(--rx-raised);color:var(--rx-muted);cursor:default}
+.rxsv .cards .grid article>.join.rx-queue{background:var(--rx-raised);color:var(--rx-text)}
 .rxsv .cards .grid article>div>b{font-size:15px;font-weight:600}
 .rxsv .cards .meter{height:4px;margin-top:6px;background:var(--rx-raised)}
 .rxsv .cards .metrics{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;min-height:20px}
@@ -359,11 +359,31 @@ html.rxsv-loading :is(#rbx-public-running-games,#rbx-public-game-server-item-con
 .rxsv .cards .idline{align-self:stretch;text-align:left;color:var(--rx-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rxsv .cards .avatars{gap:8px;flex-wrap:nowrap}
 .rxsv .avatars :is(img,span){background:var(--rx-raised)}
-.rxsv .rx-who{display:flex;align-items:center;gap:12px;min-width:0}
-.rxsv .rx-who b{min-width:0;font-size:16px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rxsv .rx-heads{display:flex;flex:none}
-.rxsv .rx-heads img{width:48px;height:48px;border-radius:50%;background:var(--color-surface-300,var(--o-raised))}
-.rxsv .rx-heads img+img{margin-left:-14px}
+.rxsv .rx-who{display:flex;flex-direction:column;gap:9px;min-width:0}
+.rxsv .rx-names{min-width:0;font-size:15px;line-height:21px;color:var(--rx-muted);overflow-wrap:anywhere}
+/* Friends in this game who aren't in a server from the list: one small card for each place */
+.rxsv .rx-away{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:12px}
+.rxsv .cards .grid .rx-away article{align-self:stretch}
+.rxsv .rx-away small a{color:inherit}
+.rxsv .rx-away small a:hover{text-decoration:underline}
+.rxsv .rx-away small{display:block;margin-top:2px;color:var(--rx-text);font-size:13px;line-height:18px;overflow-wrap:anywhere}
+@container(max-width:620px){.rxsv .rx-away{grid-template-columns:minmax(0,1fr)}}
+.rxsv .rx-names :is(a,.rx-plus){color:var(--rx-text);font:inherit;font-weight:600}
+.rxsv .rx-names :is(a,.rx-plus):hover{text-decoration:underline}
+.rx-plus{appearance:none;margin:0;padding:0;border:0;background:none;cursor:pointer}
+.rxsv.roblarx-panel .rx-names .rx-plus{display:inline;min-width:0;min-height:0;width:auto;height:auto;margin:0;padding:0;border:0;border-radius:3px;background:none;box-shadow:none;line-height:inherit;vertical-align:baseline}
+.rxsv.roblarx-panel .rx-plus.rx-more-players{min-width:0;min-height:0;margin:0;padding:0;border:0;box-shadow:none}
+.rxsv .rx-crowd .rx-friend:hover{filter:brightness(1.15)}
+.rx-plus.rx-more-players:hover{filter:brightness(1.2)}
+.rx-friend-menu small{display:block;color:var(--rx-muted);font-size:12px;font-weight:400;line-height:16px}
+.rx-friend-menu>small{margin-top:7px}
+.rx-friend-menu .rx-menu-faces{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+/* Your friends with the ring, everyone else in the server next to them */
+.rxsv .rx-crowd{display:flex;align-items:center;gap:8px;min-width:0;min-height:calc(var(--rx-face,56px) + 8px)}
+.rxsv .rx-crowd :is(img,.rx-more-players){flex:none;box-sizing:border-box;width:var(--rx-face);height:var(--rx-face);object-fit:cover;border-radius:50%;background:var(--color-surface-300,var(--o-raised))}
+.rxsv .rx-crowd .rx-more-players{background:var(--rx-raised);display:grid;place-items:center;color:var(--rx-text);font:600 14px/1 Arial,sans-serif;font-variant-numeric:proportional-nums;letter-spacing:-.02em}
+.rxsv .rx-crowd .rx-friend{flex:none;display:grid;place-items:center;box-sizing:border-box;width:calc(var(--rx-face) + 8px);height:calc(var(--rx-face) + 8px);padding:1px;border:3px solid var(--rx-accent);border-radius:50%}
+.rxsv .rx-crowd .rx-friend :is(img,i){display:grid;place-items:center;width:100%;height:100%;font:600 16px/1 Arial,sans-serif;border-radius:50%;background:var(--color-surface-300,var(--o-raised))}
 @container(max-width:620px){.rxsv .cards .grid{grid-template-columns:minmax(0,1fr)}}
 
 /* My Playtime: "Not recorded" under the title, "Last Played" above the day */

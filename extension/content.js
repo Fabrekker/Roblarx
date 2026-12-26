@@ -4,6 +4,11 @@
     const R = globalThis.Roblarx, html = document.documentElement;
     globalThis.roblarxHere = true;
     let timer = 0, goneFor = 0;
+    // The bar in Settings asks how it's going here: started, and what broke (a part that couldn't start, or mistakes in our own code that keep coming: 3 in a minute, one alone breaks nothing)
+    const since = Date.now(), broke = new Map(); let started = false, slips = [];
+    const slip = (e, file) => { if (/^chrome-extension:/.test(file || "") && /^(Type|Reference|Range|Syntax)Error$/.test((e && e.name) || "") && !/fetch|context invalidated/i.test(e.message)) slips = slips.filter(t => Date.now() - t < 60_000).concat(Date.now()); };
+    addEventListener("error", e => slip(e.error, e.filename)); addEventListener("unhandledrejection", e => slip(e.reason, (/chrome-extension:[^\s)]*/.exec((e.reason && e.reason.stack) || "") || [])[0]));
+    chrome.runtime.onMessage?.addListener((m, from, answer) => { if (from.id === chrome.runtime.id && m && m.type === "how?") answer({ started, since, version: chrome.runtime.getManifest().version, broke: [...broke.keys(), ...(slips.filter(t => Date.now() - t < 60_000).length > 2 ? ["other"] : [])], slow: globalThis.RoblarxNet.pausedUntil() - Date.now() > 20_000 }); });
     const running = new Map();
     // A newer Roblarx is taking over this tab (no refresh needed): stop everything and take our things off the page. The
     // friends row stays as a still picture until the new one is drawn, so nothing jumps.
@@ -47,11 +52,12 @@
         lastPath = location.pathname;
         for (const f of R.features) {
             const want = f.matches(location.href);
+            broke.delete(f.id);
             if (running.has(f.id)) { try { running.get(f.id)(); } catch { } running.delete(f.id); }
-            if (want) { try { running.set(f.id, f.start()); } catch (e) { R.log(`${f.id} failed to start`, e); } }
+            if (want) { try { running.set(f.id, f.start()); } catch (e) { broke.set(f.id, 1); R.log(`${f.id} failed to start`, e); } }
         }
     }
-    sync();
+    sync(); started = true;
 
     // The version that is actually running in this tab, never the one merely waiting on disk.
     const version = chrome.runtime.getManifest?.().version;

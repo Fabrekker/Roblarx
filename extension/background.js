@@ -111,7 +111,7 @@ async function checkUpdate() {
 let line = Promise.resolve(), savedAt = 0;
 const memory = {}; // what's newer than the last save
 // Activity log (Website > Activity log): kept 3 days in this browser unless you pick another number
-// "Delete stats after N days" (Settings): 0 = forever (with a high safety cap, Brave limits extension storage)
+// "Delete stats after N days" (Settings): 0 = no limit in days ("Log size" still counts, browsers limit extension storage)
 // The default went from 7 to 3 days: anyone who already used Roblarx keeps 7 (written down as their own choice, once)
 const settled = (async () => {
     if (await get("defaultsKept")) return;
@@ -119,6 +119,7 @@ const settled = (async () => {
     if ((await get("me")) && (s.general || {}).keepDays === undefined) await chrome.storage.local.set({ settings: { ...s, general: { ...s.general, keepDays: 7 } } });
     await chrome.storage.local.set({ defaultsKept: 1 });
 })().catch(() => { });
+const logMax = async () => L.logMax((((await get("settings")) || {}).general || {}).logShare); // "Log size"
 async function keepDays() { await settled; const k = Number((((await get("settings")) || {}).general || {}).keepDays ?? 3); return k > 0 ? k : 0; }
 const logOn = async () => (((await get("settings")) || {}).general || {}).activityLog !== false; // "Activity log" off: nothing is written down, and the log isn't even loaded
 let loggedAt = 0; // when something was last written down (0 = not known yet, the background just started)
@@ -140,7 +141,7 @@ async function fillIn(me) {
     if (was) return;
     const k = `activity:${me}`, days = await keepDays(), list = (await get(k)) || [], play = memory[`play:${me}`] || (await get(`play:${me}`)) || {}, watch = new Set(((await get(`alerts:${me}`)) || []).map(String));
     const now = Date.now(), rows = L.sessionsToLog(play, list, now - Math.min(days || 7, 7) * 86_400_000).map(e => ({ ...e, bell: watch.has(e.id), u: now })); // u = new for the helper too
-    if (rows.length) { await chrome.storage.local.set({ [k]: L.trimLog(list.concat(rows).sort((a, b) => a.t - b.t), days ? 5000 : 20000) }); loggedAt = now; }
+    if (rows.length) { await chrome.storage.local.set({ [k]: L.trimLog(list.concat(rows).sort((a, b) => a.t - b.t), await logMax()) }); loggedAt = now; }
     await chrome.storage.local.set({ filledIn: now });
 }
 const fillSoon = () => { line = line.then(async () => { const me = await get("me"); if (me) await fillIn(String(me.id)); }).catch(() => { }); return line; };
@@ -150,7 +151,7 @@ async function remember(me, entries) {
     const old = (await get(k)) || [], next = L.addActivity(old, entries.map(e => ({ ...e, bell: watch.has(e.id) }))), stays = new Set(next);
     const gone = old.filter(e => !stays.has(e)).map(e => ({ id: e.id, t: e.t })); // taken back (they never really left): the helper's list drops them too
     if (gone.length) await chrome.storage.local.set({ [`undo:${me}`]: ((await get(`undo:${me}`)) || []).concat(gone).slice(-200) });
-    const list = L.trimLog(next.filter(e => e.t >= cut), days ? 5000 : 20000);
+    const list = L.trimLog(next.filter(e => e.t >= cut), await logMax());
     await chrome.storage.local.set({ [k]: list }); loggedAt = Date.now();
 }
 // When Brave starts, first take in what the helper saw while Brave was closed (even if the helper is closed now),
@@ -344,7 +345,7 @@ async function helperSync(inLine, again) { // inLine = called from the play-time
 chrome.runtime.onStartup.addListener(() => { helperTried = 0; helperSync(); });
 
 async function watch() {
-    const health = (ok, text) => chrome.storage.local.set({ watch: { at: Date.now(), ok, text } });
+    const health = (ok, text) => chrome.storage.session.remove("misses").then(() => chrome.storage.local.set({ watch: { at: Date.now(), ok, text } }));
     try {
         const settings = (await get("settings")) || {};
         if ((settings.friendPins || {}).background === false) return;
@@ -370,7 +371,9 @@ async function watch() {
         helperSync();
     } catch (e) {
         if (Net.pausedUntil() > Date.now()) await chrome.storage.session.set({ wait: Math.max(Net.pausedUntil(), Date.now() + 5 * 60_000) });
-        await health(false, "Roblox didn't answer");
+        const misses = ((await chrome.storage.session.get("misses")).misses || 0) + 1, late = Net.pausedUntil() > Date.now(); // one missed answer is nothing: the next try is 2 minutes later
+        if (misses < 2 && !late) return chrome.storage.session.set({ misses });
+        await health(false, Net.pausedUntil() > Date.now() ? "Roblox said slow down" : globalThis.navigator?.onLine === false ? "No internet" : /^(Type|Reference|Range)Error$/.test(e.name) && !/fetch/i.test(e.message) ? "Friends can't be checked right now" : "Roblox isn't answering");
     }
 }
 
@@ -429,6 +432,19 @@ chrome.runtime.onMessage.addListener((m, from, answer) => {
     fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" }).then(r => r.json())
         .then(disk => { const newer = !!disk.version && disk.version !== chrome.runtime.getManifest().version; answer({ reload: newer }); if (newer) setTimeout(() => chrome.runtime.reload(), 100); })
         .catch(() => answer({ reload: false }));
+    return true;
+});
+// "Outdated: Update" in Settings: the launcher puts the new version in the folder (com.roblarx.updater does only that), then switch over
+const newerOnDisk = async () => L.newerVersion((await (await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" })).json()).version, chrome.runtime.getManifest().version);
+let updating = null;
+chrome.runtime.onMessage.addListener((m, from, answer) => {
+    if (from.id !== chrome.runtime.id || !m || m.type !== "updateNow") return;
+    updating = updating || (async () => {
+        if (await newerOnDisk()) return { ok: true };
+        let r; try { r = await chrome.runtime.sendNativeMessage("com.roblarx.updater", { type: "update" }); } catch { return { ok: false, why: "launcher" }; } // no launcher, or one from before this button
+        return await newerOnDisk() ? { ok: true } : { ok: false, why: r && r.error ? "offline" : "launcher" };
+    })().catch(() => ({ ok: false, why: "offline" })).finally(() => { updating = null; });
+    updating.then(r => { answer(r); if (r.ok) setTimeout(() => chrome.runtime.reload(), 400); });
     return true;
 });
 // Open Roblox tabs check more often: they pass on what they see

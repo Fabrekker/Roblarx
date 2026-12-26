@@ -20,6 +20,8 @@ small { display: block; font-size: 12px; font-weight: 400; color: var(--rx-muted
 .top .find { flex: 1; width: auto; min-width: 0; margin: 0 0 0 8px; height: 34px; }
 .sub { padding: 12px 25px 2px 14px; gap: 6px; }
 .sub h1 { font-size: 17px; flex: 1; }
+.sub h1:has(+ .infowrap) { flex: none; }
+.sub .infowrap + * { margin-left: auto; }
 .back { width: 30px; height: 30px; margin-left: -6px; display: grid; place-items: center; }
 .back::before { content: ""; width: 9px; height: 9px; margin-left: 4px; border: solid currentColor; border-width: 0 0 2px 2px; transform: rotate(45deg); }
 
@@ -179,7 +181,11 @@ select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--rx-border
 .seg button { border: 0; background: transparent; color: var(--rx-muted); font: inherit; font-size: 12px; font-weight: 600; padding: 5px 10px; cursor: pointer; }
 .seg button + button { border-left: 1px solid var(--rx-border); }
 .seg button.on { background: var(--rx-accent); color: #fff; }
-.actlist { padding: 8px 12px 10px; height: 392px; box-sizing: border-box; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--rx-border) transparent; } /* always the same size: a long log scrolls in here */
+.actlist { padding: 8px 12px 10px; height: 100%; box-sizing: border-box; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--rx-border) transparent; } /* takes all the room the rest leaves: a long log scrolls in here */
+/* The Activity log page is as tall as a pop-up can be, so the log gets every bit that's free */
+main:has(> .card > .actlist) { display: flex; flex-direction: column; height: 600px; }
+main:has(> .card > .actlist) > * { flex: none; }
+main > .card:has(> .actlist) { flex: 1 1 0; min-height: 0; }
 .actday { font-size: 11.5px; font-weight: 700; color: var(--rx-muted); margin: 8px 0 3px; }
 .actday:first-child { margin-top: 0; }
 .actrow { display: flex; gap: 7px; align-items: baseline; font-size: 12.5px; line-height: 1.35; padding: 2px 0; }
@@ -205,8 +211,6 @@ select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--rx-border
 .testsaid.is-ok { color: #7ee2a8; }
 .testsaid.is-bad { color: #ff8a80; }
 .acthead { align-items: center; }
-.actlist.has-tab { height: 344px; }
-.actlist.is-shorter { height: 244px; }
 .actlist.is-empty { display: grid; place-content: center; justify-items: center; gap: 4px; text-align: center; font-size: 13px; color: var(--rx-muted); }
 .actlist.is-empty b { font-size: 15px; color: var(--rx-text); }
 .actlist.is-empty small { font-size: 12px; opacity: .8; }
@@ -234,8 +238,12 @@ select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--rx-border
 .afkrow .afkwhere span, .afkwhere em { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
 .afkwhere em { font-size: 11px; font-style: normal; color: var(--rx-text); }
 .afkrow time { font-variant-numeric: tabular-nums; font-weight: 600; }
-.actdays { display: flex; align-items: center; gap: 8px; margin: 10px 14px 12px; font-size: 12.5px; }
-.actdays small { color: var(--rx-muted); font-size: 12px; }
+.actdays { display: flex; align-items: center; gap: 7px; padding: 6px 12px; font-size: 12.5px; }
+.actdays + .actdays { border-top: 1px solid color-mix(in srgb, var(--rx-border) 60%, transparent); }
+.actdays .info { width: 17px; height: 17px; font-size: 10.5px; }
+.actdays .numbox { margin-left: 3px; }
+.actdays .numbox input { width: 56px; }
+.actdays small { margin-left: auto; white-space: nowrap; color: var(--rx-muted); font-size: 12px; }
 .actdays small.is-saved, .set .is-saved { color: #3fca7a; font-weight: 600; }
 .actgames { display: inline-flex; gap: 7px; align-items: center; font-size: 12px; font-weight: 600; color: var(--rx-muted); cursor: pointer; user-select: none; transition: color .15s; }
 .actgames:hover, .actgames:has(input:checked) { color: var(--rx-text); }
@@ -263,4 +271,17 @@ select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--rx-border
 .abouthint { color: var(--rx-muted); font-size: 12px; }
 .aboutwhat b { font-weight: 700; color: var(--rx-text); }
 .about .state { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; }
+button.state { border: 0; font-family: inherit; white-space: nowrap; flex: none; }
+.about button.state { max-width: none; }
+.about button.state:not(:disabled) { cursor: pointer; }
+
+.about button.state:not(:disabled):hover { background: #ffd27a; color: #1d1f23; }
+/* Under the version: does Roblarx work on the page you're on */
+.site { display: flex; align-items: center; gap: 7px; padding: 8px 13px; font-size: 12px; font-weight: 600; background: var(--rx-raised); color: var(--rx-muted); }
+.site.is-on { background: color-mix(in srgb, #02b757 14%, transparent); color: #5fe3a0; }
+.site.is-warn { background: color-mix(in srgb, #f2ba2a 14%, transparent); color: #ffd27a; }
+.site .help { margin-left: auto; display: grid; }
+.site .info { width: 18px; height: 18px; font-size: 11px; border-color: currentColor; color: inherit; }
+.site::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .about .state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.about .state.is-warn::before { display: none; }

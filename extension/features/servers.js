@@ -90,31 +90,102 @@
    friendBusy=true;friendAt=Date.now();
    try{
     const me=await R.api.me().catch(()=>null);if(!me?.id||dead)return;
-    const [known,play]=(await Promise.all([R.store.get("friends:"+me.id),R.store.get("play:"+me.id)])).map(x=>x||{}),heads={...known.heads};
+    const [known,play,order,bells]=(await Promise.all(["friends:","play:","order:","alerts:"].map(k=>R.store.get(k+me.id)))).map(x=>x||{}),heads={...known.heads};
+    const picks=[order,bells].map(x=>Array.isArray(x)?x:[]),mineFirst=list=>{const by=new Map(list.map(w=>[w.id,w]));return L.pickedFirst([...by.keys()],...picks).map(id=>by.get(String(id))).filter(Boolean)}; // pinned, then belled
     const names=new Map((known.list||[]).map(f=>[String(f.id),f.displayName||f.name]));
     const res=await R.request("https://games.roblox.com/v1/games/"+place+"/servers/Friend?limit=25");if(dead)return;
     const list=(res?.data||[]).filter(r=>valid(r.id)).map(r=>{
      const who=new Map((r.players||[]).filter(p=>p?.id).map(p=>[String(p.id),{id:String(p.id),name:names.get(String(p.id))||p.displayName||p.name||"Friend"}]));
      for(const [id,x] of Object.entries(play))if(x&&x.v==="game"&&x.g===r.id&&names.has(id))who.set(id,{id,name:names.get(id)});
-     return {id:r.id,playing:r.playing,maxPlayers:r.maxPlayers,ping:r.ping,apiRegion:typeof r.serverRegion==="string"?r.serverRegion.trim():"",running:positive(r.placeVersion),published:positive(r.latestPlaceVersion),game:document.querySelector("h1")?.textContent.trim()||"Roblox",who:[...who.values()]};
+     return {id:r.id,playing:r.playing,maxPlayers:r.maxPlayers,ping:r.ping,apiRegion:typeof r.serverRegion==="string"?r.serverRegion.trim():"",running:positive(r.placeVersion),published:positive(r.latestPlaceVersion),game:document.querySelector("h1")?.textContent.trim()||"Roblox",who:mineFirst([...who.values()]),tokens:(()=>{const own=new Set((r.players||[]).map(p=>p?.playerToken).filter(Boolean));return (r.playerTokens||[]).filter(t=>typeof t==="string"&&t&&!own.has(t)).slice(0,20)})()};
     }).filter(s=>s.who.length);
-    const need=[...new Set(list.flatMap(s=>s.who).map(w=>w.id).filter(id=>!heads[id]))].slice(0,50);
+    const others=await elsewhere(res,play,names,new Set(list.flatMap(s=>s.who).map(w=>w.id)),mineFirst);if(dead)return;
+    const need=[...new Set([...list,...others].flatMap(s=>s.who).map(w=>w.id).filter(id=>!heads[id]))].slice(0,50);
     if(need.length){const t=await R.request("https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds="+need.join(",")+"&size=150x150&format=Png&isCircular=true").catch(()=>({}));for(const x of t.data||[])if(safeImage(x.imageUrl))heads[x.targetId]=x.imageUrl}
-    if(dead)return;for(const s of list){for(const w of s.who)w.head=heads[w.id]||"";metadata(s)}
-    friendRows=list;drawFriends();
+    if(dead)return;for(const s of list){for(const w of s.who)w.head=heads[w.id]||"";metadata(s);s.others=othersOf(s)}
+    for(const g of others)for(const w of g.who)w.head=heads[w.id]||"";
+    friendRows=list;awayRows=others;drawFriends();await loadOthers(list);
    }catch{ /* signed out, or Roblox is busy: what's shown stays, the next round tries again */ }finally{friendBusy=false}
   }
-  const namesOf=who=>{const n=who.slice(0,3).map(w=>w.name),more=who.length-n.length;return more>0?n.join(", ")+" +"+more:n.length>1?n.slice(0,-1).join(", ")+" and "+n.at(-1):n[0]};
+  // Friends playing this game who aren't in any of those servers: in a subplace (by its name when Roblox shows it), or in the
+  // main place in a server Roblox doesn't list. Asked again right here, so nobody who just left or moved is in it
+  let awayRows=[];const missing=new Map(),subNames=new Map();
+  async function nameOfSub(pp,x){
+   if(String(x.pp)===pp&&x.sub&&x.sub!==L.NO_NAME)return x.sub;
+   if(!subNames.has(pp)){
+    const saved=((await R.store.get("places").catch(()=>null))||{})[pp]?.n;if(saved)return saved;
+    try{const d=await R.request("https://economy.roblox.com/v2/assets/"+pp+"/details");subNames.set(pp,d?.AssetTypeId===9?String(d.Name||"").replace(/\s+/g," ").trim().slice(0,60):"")}catch{return ""} // no answer: asked again next time
+   }
+   return subNames.get(pp);
+  }
+  async function elsewhere(res,play,names,listed,mineFirst){
+   const maybe=mineFirst(Object.entries(play).filter(([id,x])=>x&&x.v==="game"&&!x.a&&String(x.pl)===String(place)&&names.has(id)&&!listed.has(id)&&Date.now()-x.s<6e5).map(([id])=>({id,name:names.get(id)}))).slice(0,50);
+   for(const id of missing.keys())if(!maybe.some(w=>w.id===id))missing.delete(id);
+   if(!maybe.length)return [];
+   let now;try{now=await R.api.presence(maybe.map(w=>w.id))}catch{return awayRows}
+   const groups=new Map();
+   for(const w of maybe){
+    const p=now[w.id];if(L.presenceKind(p)!=="game"||!p.placeId||String(p.rootPlaceId)!==String(place)){missing.delete(w.id);continue}
+    const sub=L.inSubPlace(p),at=missing.get(w.id)||Date.now();
+    if(sub)missing.delete(w.id);else{missing.set(w.id,at);if(res?.nextPageCursor||Date.now()-at<25000)continue} // Roblox's list can be a moment behind: only when they're still not in it on a later look
+    const pp=String(p.placeId),key=(sub?"sub:"+pp:"private")+":"+(p.gameId||w.id); // one card for each server, so Try to Join is about everyone on it
+    if(!groups.has(key))groups.set(key,{id:key,sub,pp,title:sub?await nameOfSub(pp,play[w.id]):"",who:[],others:[]});groups.get(key).who.push(w);
+   }
+   return [...groups.values()].sort((a,b)=>b.sub-a.sub);
+  }
+  // The other players in a friend's server, next to them. Their pictures come by the same tokens Roblox gives for every server
+  const tokenFaces=new Map(),same=url=>/AvatarHeadshot-([0-9a-f]+)/i.exec(url||"")?.[1]||url;
+  function othersOf(s){
+   const mine=new Set(s.who.map(w=>same(w.head))),known=s.tokens.map(t=>tokenFaces.get(t)).filter(Boolean),all=known.length?known:rows.get(s.id)?.faces||[];
+   return all.filter(src=>!mine.has(same(src))&&!failedImages.has(src)).slice(0,Math.max(0,(s.playing||0)-s.who.length));
+  }
+  async function loadOthers(list){
+   const want=[...new Set(list.flatMap(s=>s.tokens))].filter(t=>!tokenFaces.has(t));
+   for(let i=0;i<want.length;i+=100){
+    let pending=want.slice(i,i+100).map((token,k)=>({requestId:String(k+1),targetId:0,token,type:"AvatarHeadShot",size:"150x150",format:"Png",isCircular:true}));
+    for(let attempt=0;attempt<2&&pending.length&&!dead;attempt++){
+     if(attempt)await new Promise(r=>setTimeout(r,1200));
+     const got=await R.request("https://thumbnails.roblox.com/v1/batch",{method:"POST",body:JSON.stringify(pending)}),byId=new Map(pending.map(p=>[p.requestId,p.token]));
+     for(const x of got?.data||[]){const t=byId.get(String(x.requestId));if(t&&x.state==="Completed"&&safeImage(x.imageUrl)){tokenFaces.set(t,x.imageUrl);byId.delete(String(x.requestId))}}
+     pending=pending.filter(p=>byId.has(p.requestId));
+    }
+   }
+   if(dead||friendRows!==list)return;
+   while(tokenFaces.size>600)tokenFaces.delete(tokenFaces.keys().next().value);
+   for(const s of list)s.others=othersOf(s);drawFriends();
+  }
+  // Your friends first, as many as fit, every one with the ring. Other players only get the room that's left.
+  // The +n is everyone who doesn't fit. It only opens (their names) when friends are in it; otherwise it's just the number
+  const left=(n,s,friends)=>friends.length?R.more(n,{key:"crowd:"+s.id,people:friends,rest:n-friends.length,cls:"rx-more-players",label:n+" more, "+friends.length+" of them friends"}):el("span",{class:"rx-more-players",text:"+"+n,"aria-label":n+" more players"});
+  const fitCrowd=new ResizeObserver(entries=>{for(const {target:box,contentRect:{width}} of entries){
+   if(dead||!box.isConnected||width<=0)continue;
+   // As many and as big as on the public servers' cards (fitFaces); the ring (8px) goes around a friend's picture
+   const s=box.rxRow,all=s.who.length,total=Math.max(s.playing||0,all),slots=width<376?Math.max(1,Math.floor((width+8)/64)):Math.max(6,Math.floor((width+8)/84)),there=Math.min(total,all+s.others.length);
+   const count=Math.max(1,Math.min(there,slots-Number(total>slots||there<total))),mine=Math.min(all,count),others=count-mine,more=total-count;
+   box.style.setProperty("--rx-face",Math.max(1,Math.min(76,Math.floor((width+8-mine*8)/slots-8)))+"px"); // the same size on every card, however many are in it
+   box.style.minHeight=Math.min(84,Math.floor(width/slots))+"px"; // and the text under it starts at the same height
+   const key=[mine,others,more].join();if(box.rxKey===key)continue;box.rxKey=key;
+   box.replaceChildren(...s.who.slice(0,mine).map(w=>el("a",{class:"rx-friend",title:w.name,href:"https://www.roblox.com/users/"+w.id+"/profile"},headOf(w)||el("i",{text:w.name.slice(0,1).toUpperCase()}))),
+    ...s.others.slice(0,others).map(src=>el("img",{src,alt:"",onerror:()=>{if(dead)return;failedImages.add(src);s.others=s.others.filter(x=>x!==src);box.rxKey="";fitCrowd.unobserve(box);fitCrowd.observe(box)}})),
+    ...(more>0?[left(more,s,s.who.slice(mine))]:[]));
+  }});
+  const crowd=s=>{const box=el("div",{class:"rx-crowd"});box.rxRow=s;fitCrowd.observe(box);return box};
+  // "Kai, Nora, and Ari are in the server": five names at most, the rest behind the +n
+  const namesOf=(s,are=" are in the server",is=" is in the server")=>{const n=s.who.slice(0,5).map(w=>el("a",{href:"https://www.roblox.com/users/"+w.id+"/profile",text:w.name})),more=s.who.length-n.length;if(more>0)n.push(R.more(more,{key:"names:"+s.id,people:s.who.slice(5),label:more+" more friends"}));
+   return el("div",{class:"rx-names"},n.flatMap((x,i)=>[i?(n.length>2?", ":" ")+(i===n.length-1?"and ":""):null,x]),el("span",{text:s.who.length>1?are:is}))};
+  // Checks first if they can be joined there (features/join-pop.js), and says so when they can't
+  const tryJoin=g=>el("a",{class:"join rx-queue roblarx-server-join",href:L.joinLink(g.who[0].id),"data-who":g.who[0].name,"data-game":document.querySelector("h1")?.textContent.trim()||null,text:"Try to Join"});
   const headOf=w=>w.head?el("img",{src:w.head,alt:"",onerror:e=>e.target.remove()}):null;
   function drawFriends(){
-   const now=JSON.stringify(friendRows);if(now===friendKey)return;friendKey=now; // nothing new: nothing blinks
-   friendTab.body.replaceChildren(...friendRows.map(s=>card(s,el("div",{class:"rx-who"},el("div",{class:"rx-heads"},...s.who.slice(0,5).map(headOf)),el("b",{text:namesOf(s.who),title:s.who.map(w=>w.name).join(", ")})))));
-   friendTab.peek.replaceChildren(...friendRows.flatMap(s=>s.who).slice(0,6).map(headOf).filter(Boolean));friendTab.set(friendRows.length);
-   friendTab.box.hidden=!friendRows.length||!active||subOpen; // nobody in this game: not there at all, until somebody is
+   const now=JSON.stringify([friendRows,awayRows]),all=[...friendRows,...awayRows];if(now===friendKey)return;friendKey=now;fitCrowd.disconnect(); // nothing new: nothing blinks
+   friendTab.body.replaceChildren(...friendRows.map(s=>card(s,el("div",{class:"rx-who"},crowd(s),namesOf(s)))),
+    ...(awayRows.length?[el("div",{class:"rx-away"},awayRows.map(g=>{const t=g.sub?" playing in a subplace":" playing in a private or hidden server";return el("article",{class:"rx-who"},crowd(g),el("div",{},namesOf(g," are"+t," is"+t),g.sub?el("small",{},el("a",{href:"https://www.roblox.com/games/"+g.pp,title:"Open the subplace's page",text:g.title||"Name not public"})):null),tryJoin(g))}))]:[]));
+   friendTab.peek.replaceChildren(...all.flatMap(s=>s.who).slice(0,6).map(headOf).filter(Boolean));friendTab.set(all.length);
+   friendTab.box.hidden=!all.length||!active||subOpen; // nobody in this game: not there at all, until somebody is
   }
   const headingIn=(panel,words)=>[...panel.querySelectorAll("h1,h2,h3")].find(h=>!h.closest(".rxsv")&&words.test(h.textContent.trim()));
   function placeTabs(panel,now){
-   const pub=panel?.querySelector(PUBLIC),show=!!panel&&now&&!subOpen;friendTab.box.hidden=!show||!friendRows.length;
+   const pub=panel?.querySelector(PUBLIC),show=!!panel&&now&&!subOpen;friendTab.box.hidden=!show||!(friendRows.length||awayRows.length);
    if(!panel)return;
    let priv=panel.querySelector(PRIVATE);if(!priv){const h=headingIn(panel,/private servers/i);priv=h&&[h.parentElement,h.parentElement?.parentElement].filter(x=>x&&x!==panel&&!x.contains(pub||section)&&!x.matches(PUBLIC)).pop()||null}
    if(priv!==privateTab.native){privateTab.native?.classList.remove("rxsv-shut","rxsv-owned");privateTab.native=priv;priv?.classList.add("rxsv-owned")}
@@ -159,8 +230,8 @@
    if(native.classList.contains("rxsv-native")===fallback)native.classList.toggle("rxsv-native",!fallback);
    if(cards.hidden!==fallback)cards.hidden=fallback;
   }
-  // How many more are in there. Just the number: nothing opens on it
-  const overflow=(s,count)=>[el("span",{class:"rx-more-players",text:"+"+(s.playing-count),"aria-label":(s.playing-count)+" more players"})];
+  // How many more are in there. Nobody Roblox names, so it's just the number: nothing opens on it
+  const overflow=(s,count)=>[left(s.playing-count,s,[])];
   const fitFaces=new ResizeObserver(entries=>{
    for(const {target:group,contentRect:{width}} of entries){
     if(dead||!group.isConnected||width<=0)continue;
@@ -250,9 +321,10 @@
   function card(s,people){
     const join=el("a",{class:"join roblarx-server-join",href:"roblox://experiences/start?placeId="+place+"&gameInstanceId="+s.id,text:"Join"});
     join.rxServer=s;const known=Number.isInteger(s.playing)&&s.maxPlayers>0;
+    if(known&&s.playing>=s.maxPlayers){join.textContent="Queue";join.classList.add("rx-queue");join.title="Full right now / You're in when a spot opens"} // Roblox lets you wait in line for a full server
     const players=known?el("div",{},el("b",{text:s.playing+" / "+s.maxPlayers+" Players"}),el("div",{class:"meter"},el("div",{style:"width:"+Math.min(100,s.playing/s.maxPlayers*100)+"%"}))):null;
     const metrics=el("div",{class:"metrics"},details(s).map(([k,v])=>el("span",{class:"rx-metric"},el("small",{text:k}),v)),identity(s));
-    return el("article",{},people||faces(s),players,metrics,known&&s.playing>=s.maxPlayers?el("button",{class:"join",disabled:true,text:"Full"}):join,idLine(s.id));
+    return el("article",{},people||faces(s),players,metrics,join,idLine(s.id));
   }
   function render(){
    const a=Array.from(rows.values());
@@ -265,6 +337,29 @@
   }
   function restore(){original?.classList.remove("rxsv-native");original=null;cards.hidden=subOpen}
   const pages=[],size=10,keys=["players","open","ping","recommended"];
+  // Roblox lists 100 servers at a time and allows 3 lookups a minute. So the total comes from both ends of the list (the fullest and the
+  // emptiest hundred) and how many are playing: exact when the two ends meet, else worked out (L.serverTotal)
+  let players=0,playersAt=0,universe=0,gen=0;const ends={};
+  const countPlayers=async()=>{
+   if(Date.now()-playersAt<60000)return;
+   universe=universe||(await R.request("https://apis.roblox.com/universes/v1/places/"+place+"/universe",{},true))?.universeId;
+   const g=universe&&(await R.request("https://games.roblox.com/v1/games?universeIds="+universe,{},true))?.data?.[0];
+   if(g&&String(g.rootPlaceId)===String(place)){players=positive(g.playing)||0;playersAt=Date.now()}
+  };
+  const orderNow=()=>keys[sort.selectedIndex]==="players"?"Desc":"Asc",other=o=>o==="Desc"?"Asc":"Desc",endOf=(o,ms)=>ends[o]&&Date.now()-ends[o].at<ms?ends[o].rows:null;
+  const keepEnd=(o,rows)=>{ends[o]={at:Date.now(),rows:rows.filter(r=>r.maxPlayers>0&&Number.isInteger(r.playing)).map(r=>({id:r.id,playing:r.playing}))}};
+  const otherEnd=async(o,mine=gen)=>{if(!endOf(o,6e5))keepEnd(o,(await listed(o,"",tries=>tries<8&&!dead&&mine===gen&&!document.hidden)).data)};
+  const total=()=>{const o=other(orderNow());return L.serverTotal(pages.flat(),endOf(o,6e5)||[],players,{done:!cursor,fresh:!!endOf(o,6e4)})};
+  // One lookup of the public list. Asked too often: waits and tries again for as long as `more(tries)` says so
+  async function listed(order,token,more){
+   for(let tries=0;;tries++){
+    try{return await R.liveLookup("https://games.roblox.com/v1/games/"+place+"/servers/Public?limit=100&sortOrder="+order+"&excludeFullGames=false"+(token?"&cursor="+encodeURIComponent(token):""))}
+    catch(e){
+     if(!e?.again||!more(tries))throw e;
+     for(const until=Date.now()+Math.min(e.again,20000);Date.now()<until;){await new Promise(r=>setTimeout(r,250));if(!more(tries))throw e}
+    }
+   }
+  }
   let page=0,fetchingFaces=false,deadline,sortKey="serverSort:guest",cancelled=false;
   const ready=(async()=>{
    const me=await R.api.me().catch(()=>null);
@@ -279,22 +374,26 @@
   function mask(on){
    document.documentElement.classList.toggle("rxsv-loading",on);
    clearTimeout(deadline);
-   if(on)deadline=setTimeout(()=>{mask(false);if(busy||fetchingFaces)restore()},12000);
+   if(on)deadline=setTimeout(()=>{mask(false);if((busy||fetchingFaces)&&!rows.size)restore()},12000);
   }
+  const countText=all=>({text:"Page "+(page+1)+" of "+all.text,title:all.exact?"All servers counted":all.exact===false?"About this many, going by how many people are playing right now":"Roblox has more servers than this"});
+  // The count got better: only its words change, so a page number you're typing and the buttons stay as they are
+  const recount=()=>{const s=more.querySelector("small");if(s)Object.assign(s,(({text,title})=>({textContent:text,title}))(countText(total())));if(!cursor){const last=pages.length;for(const b of more.querySelectorAll("button"))if(+b.textContent>last)b.disabled=true}};
   function pagination(){
-   const total=pages.length,first=Math.max(0,Math.min(page-2,total-5));
+   const have=pages.length,all=total(),first=Math.max(0,Math.min(page-2,(cursor?Math.max(have,all.pages):have)-5));
    const control=(title,target,disabled=false)=>{
     const b=btn(title,()=>go(target));b.disabled=disabled||busy;
     if(target===page)b.setAttribute("aria-current","page");
     return b;
    };
    const nums=[];
-   for(let i=first;i<first+5;i++)nums.push(control(String(i+1),i,i>=total&&!cursor)); // always five: the ones this game doesn't have are dimmed
+   for(let i=first;i<first+5;i++)nums.push(control(String(i+1),i,i>=have&&!cursor)); // always five: the ones this game doesn't have are dimmed
    const jump=el("input",{type:"text",inputmode:"numeric",placeholder:"Page","aria-label":"Go to server page",maxlength:6});
    const submit=()=>{
     const n=Number(jump.value);
-    if(!/^\d+$/.test(jump.value)||!Number.isSafeInteger(n)||n<1||(!cursor&&n>total)){
-     jump.setCustomValidity("Choose a valid page number.");jump.reportValidity();return;
+    const now=total(),last=cursor?(now.exact===false?Math.ceil(now.pages*1.25):Infinity):pages.length,over=n>last;
+    if(!/^\d+$/.test(jump.value)||!Number.isSafeInteger(n)||n<1||over){
+     jump.setCustomValidity(over&&n>=1?"This game has "+(cursor?"about ":"")+now.pages.toLocaleString("en-US")+(now.pages===1?" page.":" pages."):"Choose a valid page number.");jump.reportValidity();return;
     }
     go(n-1);
    };
@@ -302,10 +401,9 @@
    jump.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();submit()}};
    jump.disabled=busy;
    const apply=btn(busy?"Cancel":"Go",()=>{if(busy)cancelled=true;else submit()});
-   const servers=pages.reduce((n,p)=>n+p.length,0); // "+" = Roblox has more, it hands them out 100 at a time
-   const count=el("small",{role:"status",text:"Page "+(page+1)+" of "+total+(cursor?"+":"")+" ("+servers.toLocaleString("en-US")+(cursor?"+":"")+(servers===1&&!cursor?" server)":" servers)"),title:cursor?"More pages are available. Roblox has not returned the final page yet.":"All pages loaded"});
-   more.replaceChildren(control("‹ Previous",page-1,!page),...nums,jump,apply,control("Next ›",page+1,page+1>=total&&!cursor),count);
-   more.hidden=!total;
+   const count=el("small",{role:"status",...countText(all)});
+   more.replaceChildren(control("‹ Previous",page-1,!page),...nums,jump,apply,control("Next ›",page+1,page+1>=have&&!cursor),count);
+   more.hidden=!have;
   }
   function go(target){
    if(busy||target===page||target<0)return;
@@ -327,43 +425,52 @@
     if(!dead&&turn===seq){fetchingFaces=false;reconcile();mask(false)}
    });else mask(false);
   }
+  // Puts one answer of Roblox's list behind what's there
+  async function take(result,token,fresh=false){
+   const mode=keys[sort.selectedIndex],known=new Set(fresh?[]:pages.flat().map(r=>r.id)),now=gen;
+   const data=result.data.filter(r=>{
+    if(!valid(r.id)||known.has(r.id)||!(r.maxPlayers>0)||!Number.isInteger(r.playing))return false;
+    known.add(r.id);return true;
+   });
+   const ages=await history(place,data.map(r=>r.id),fresh&&!result.nextPageCursor&&data.length===result.data.length,Date.now()).catch(()=>new Map());
+   if(dead||now!==gen)return null;
+   if(fresh){pages.length=0;rows.clear();failedImages.clear();page=0}
+   if(mode==="players")data.sort((a,b)=>b.playing-a.playing);
+   if(mode==="open")data.sort((a,b)=>(b.maxPlayers-b.playing)-(a.maxPlayers-a.playing));
+   if(mode==="ping")data.sort((a,b)=>(a.ping??Infinity)-(b.ping??Infinity));
+   for(const r of data){
+    r.row={id:r.id,playing:r.playing,maxPlayers:r.maxPlayers,ping:r.ping,age:ages.get(r.id),
+     apiRegion:typeof r.serverRegion==="string"?r.serverRegion.trim():"",running:positive(r.placeVersion),published:positive(r.latestPlaceVersion),game:document.querySelector("h1")?.textContent.trim()||"Roblox"};
+   }
+   for(let i=0;i<data.length;i+=size)pages.push(data.slice(i,i+size));
+   cursor=result.nextPageCursor&&result.nextPageCursor!==token?result.nextPageCursor:"";
+   return data;
+  }
   async function load(append,target=0){
    if(dead||busy||document.hidden||subOpen||!active||(!append&&Date.now()<refreshAt)||append&&!cursor)return;
    const turn=++seq;
    busy=sort.disabled=refresh.disabled=true;cancelled=fetchingFaces=false;mask(true);pagination();status.textContent="Checking Servers…";
    try{
     await ready;
-    const mode=keys[sort.selectedIndex],order=mode==="players"?"Desc":"Asc";
-    const known=new Set(append?pages.flat().map(r=>r.id):[]);
-    let token=append?cursor:"";
-    do{
-     if(dead||turn!==seq||cancelled)return;
-     const result=await R.request("https://games.roblox.com/v1/games/"+place+"/servers/Public?limit=100&sortOrder="+order+"&excludeFullGames=false"+(token?"&cursor="+encodeURIComponent(token):""));
-     if(dead||turn!==seq||cancelled)return;
+    const order=orderNow(),on=()=>!dead&&turn===seq&&!cancelled,crowd=countPlayers().catch(()=>{});
+    if(!append)gen++;
+    let fresh=!append,counting=null;
+    while(on()&&(fresh||cursor&&target>=pages.length)){
+     const token=fresh?"":cursor,result=await listed(order,token,tries=>on()&&(append||tries<2));
+     if(!on())return;
      if(!Array.isArray(result?.data))throw Error("missing list");
-     const data=result.data.filter(r=>{
-      if(!valid(r.id)||known.has(r.id)||!(r.maxPlayers>0)||!Number.isInteger(r.playing))return false;
-      known.add(r.id);return true;
-     });
-     const ages=await history(place,data.map(r=>r.id),!append&&!result.nextPageCursor&&data.length===result.data.length,Date.now()).catch(()=>new Map());
-     if(dead||turn!==seq||cancelled)return;
-     if(!append){pages.length=0;rows.clear();failedImages.clear();page=0}
-     if(mode==="players")data.sort((a,b)=>b.playing-a.playing);
-     if(mode==="open")data.sort((a,b)=>(b.maxPlayers-b.playing)-(a.maxPlayers-a.playing));
-     if(mode==="ping")data.sort((a,b)=>(a.ping??Infinity)-(b.ping??Infinity));
-     for(const r of data){
-      r.row={id:r.id,playing:r.playing,maxPlayers:r.maxPlayers,ping:r.ping,age:ages.get(r.id),
-       apiRegion:typeof r.serverRegion==="string"?r.serverRegion.trim():"",running:positive(r.placeVersion),published:positive(r.latestPlaceVersion),game:document.querySelector("h1")?.textContent.trim()||"Roblox"};
-     }
-     for(let i=0;i<data.length;i+=size)pages.push(data.slice(i,i+size));
-     cursor=result.nextPageCursor&&result.nextPageCursor!==token?result.nextPageCursor:"";
+     if(fresh){keepEnd(order,result.data);if(result.nextPageCursor){counting=Promise.all([crowd,otherEnd(other(order)).catch(()=>{})]);await Promise.race([counting,new Promise(r=>setTimeout(r,1500))])}}
+     const data=await take(result,token,fresh);
+     if(!data||!on())return;
+     fresh=false;
      if(!cursor||target<pages.length||!data.length)break;
-     token=cursor;pagination();status.textContent="Finding page "+(target+1)+"…";
+     pagination();status.textContent="Finding page "+(target+1).toLocaleString("en-US")+"… "+pages.length.toLocaleString("en-US")+" so far";
      await new Promise(resolve=>setTimeout(resolve,1500));
-    }while(!cancelled);
+    }
     if(cancelled||dead||turn!==seq)return;
     if(!pages.length){restore();status.textContent="No public servers available.";grid.replaceChildren();return}
     display(Math.min(target,pages.length-1),turn,append);
+    if(!append){const mine=gen;counting?.then(()=>{if(mine===gen&&!dead&&!busy)recount()})}
    }catch{
     if(turn!==seq||dead)return;
     if(!rows.size){restore();grid.replaceChildren()}
@@ -516,7 +623,7 @@
   if(location.hash.includes("game-instances"))mask(true);
   friendTimer=setInterval(loadFriends,5000);
   scan();
-  return ()=>{dead=true;clearInterval(friendTimer);privateTab.native?.classList.remove("rxsv-shut","rxsv-owned");theirFriends?.classList.remove("rxsv-native");document.querySelectorAll(FRIENDS).forEach(n=>n.classList.remove("rxsv-native"));friendTab.box.remove();privateTab.box.remove();fitFaces.disconnect();mask(false);clearTimeout(scanTimer);obs.disconnect();restorePanel();restore();section.remove();tab?.parentElement?.classList.remove("rxsv-tabs");tab?.remove();document.removeEventListener("visibilitychange",visible);document.removeEventListener("click",navigate,true);window.removeEventListener("hashchange",schedule)};
+  return ()=>{dead=true;fitCrowd.disconnect();clearInterval(friendTimer);privateTab.native?.classList.remove("rxsv-shut","rxsv-owned");theirFriends?.classList.remove("rxsv-native");document.querySelectorAll(FRIENDS).forEach(n=>n.classList.remove("rxsv-native"));friendTab.box.remove();privateTab.box.remove();fitFaces.disconnect();mask(false);clearTimeout(scanTimer);obs.disconnect();restorePanel();restore();section.remove();tab?.parentElement?.classList.remove("rxsv-tabs");tab?.remove();document.removeEventListener("visibilitychange",visible);document.removeEventListener("click",navigate,true);window.removeEventListener("hashchange",schedule)};
  }
  R.feature({id:"servers",matches:()=>!!match(),start});
 })();

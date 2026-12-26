@@ -55,41 +55,12 @@
   let disposed=false, retryAt=0;
   const universe=link=>new URL(link.href).searchParams.get("universeId");
   const count=new Intl.NumberFormat("en-US",{notation:"compact",maximumFractionDigits:1});
-  let menu,trigger,pinned=false,closeTimer;
   const extra=new Map();
   const avatar=f=>{
    const node=el("span",{class:"rx-face",title:f.name,text:f.name.slice(0,1)});
    if(f.head)node.append(el("img",{src:f.head,alt:"",onerror:e=>e.target.remove()}));
    return node;
   };
-  function dismiss(){
-   clearTimeout(closeTimer);trigger?.setAttribute("aria-expanded","false");
-   menu?.remove();menu=trigger=null;pinned=false;
-  }
-  function leave(){if(!pinned){clearTimeout(closeTimer);closeTimer=setTimeout(dismiss,200)}}
-  function reposition(){
-   if(!trigger)return;
-   if(!trigger.isConnected)return dismiss();
-   const r=trigger.getBoundingClientRect(),w=menu.offsetWidth,h=menu.offsetHeight;
-   const x=r.right+w+16<=innerWidth?r.right+7:r.left-w-7;
-   menu.style.left=Math.max(8,Math.min(innerWidth-w-8,x))+"px";
-   menu.style.top=Math.max(8,Math.min(innerHeight-h-8,r.top+(r.height-h)/2))+"px";
-  }
-  function reveal(button,friends,lock){
-   clearTimeout(closeTimer);
-   if(button===trigger){if(lock)pinned=true;return}
-   if(pinned&&!lock)return;
-   dismiss();trigger=button;pinned=lock;
-   button.setAttribute("aria-expanded","true");
-   menu=R.theme.apply(el("div",{class:"rx-friend-menu",role:"region","aria-label":"More Friends"},
-    el("strong",{text:"More Friends"}),friends.map(f=>el("a",{href:"https://www.roblox.com/users/"+f.id+"/profile"},avatar(f),el("span",{text:f.name})))));
-   menu.onmouseenter=()=>clearTimeout(closeTimer);menu.onmouseleave=leave;
-   document.body.append(menu);reposition();
-  }
-  const outside=e=>{if(menu&&!menu.contains(e.target)&&!trigger.contains(e.target))dismiss()};
-  const escape=e=>{if(menu&&e.key==="Escape"){const b=trigger;dismiss();b.focus()}};
-  document.addEventListener("pointerdown",outside,true);document.addEventListener("keydown",escape,true);
-  window.addEventListener("resize",reposition);window.addEventListener("scroll",reposition,true);
   function showFriends(){
    const groups=R.gameFriends?.()||new Map();
    for(const [link,x] of extra)if(!link.isConnected||x.id!==universe(link)||!groups.has(x.id)||!link.querySelector(".game-card-friend-info")){
@@ -106,23 +77,17 @@
     if(old?.node.isConnected&&old.signature===signature)continue;
     const strip=el("div",{class:"rx-friend-strip"},friends.slice(0,5).map(avatar));
     if(friends.length>5){
-     const more=friends.slice(5),plus=el("button",{type:"button",class:"rx-friend-more",text:"+"+more.length,"aria-expanded":"false","aria-label":more.length+" more friends"});
-     plus.onmouseenter=()=>reveal(plus,more,false);plus.onmouseleave=leave;
-     plus.onclick=e=>{e.preventDefault();e.stopPropagation();reveal(plus,more,true)};
-     strip.append(plus);
+     strip.append(R.more(friends.length-5,{key:"game:"+id,people:friends.slice(5),cls:"rx-friend-more",label:friends.length-5+" more friends"}));
     }
     const copy=stats.cloneNode(true);copy.classList.remove("rx-card-stats");copy.classList.add("rx-copy-stats");
     const node=R.theme.apply(el("div",{class:"rx-card-friends"},copy,strip));
     old?.node.remove();link.after(node);extra.set(link,{node,signature,id});
    }
-   if(trigger&&!trigger.isConnected)dismiss();
   }
   R.updateGameFriends=showFriends;
   function disposeFriends(){
-   dismiss();if(R.updateGameFriends===showFriends)delete R.updateGameFriends;
+   if(R.updateGameFriends===showFriends)delete R.updateGameFriends;
    for(const x of extra.values())x.node.remove();
-   document.removeEventListener("pointerdown",outside,true);document.removeEventListener("keydown",escape,true);
-   window.removeEventListener("resize",reposition);window.removeEventListener("scroll",reposition,true);
   }
   function fillStats(){
    if(disposed)return;
@@ -211,9 +176,9 @@
    const text=line(last);if(blank.lastChild.textContent!==text){blank.lastChild.textContent=text;blank.title=blanks.map(line).join("\n")}
   }
   section.append(el("div",{class:"rxplay-bar"},el("strong",{text:"My Playtime"}),tabs),blank,nav);
-  let host;
+  let host,off=false;
   function mount(){
-   if(stopped||!key||!drawn)return;
+   if(stopped||!key||!drawn||off)return;
    const home=document.querySelector("#HomeContainer");if(!home)return;
    const h=home.querySelector("h1")||document.querySelector(".home-header h1");
    const anchor=h||home.querySelector(".roblarx-row,.friend-carousel-container,.game-sort-carousel-wrapper");
@@ -341,7 +306,10 @@
    await draw();if(stopped)return;mount();tick();heartbeat=setInterval(tick,1000);document.addEventListener("visibilitychange",seen);window.addEventListener("blur",left);window.addEventListener("focus",returned);
   }
   // "My Playtime: Date and Time" in the Home tab: off = only the game and how long
-  function showWhen(general){const off=general?.playtimeWhen===false;whenOn=!off;showBlank();if(list.classList.contains("rxplay-no-when")!==off){list.classList.toggle("rxplay-no-when",off);fit()}
+  function showWhen(general){
+   // "My Playtime" off = the section leaves Home at once. The time still counts, so nothing is missing when it's back
+   const gone=general?.playtimeHome===false;if(gone!==off){off=gone;if(off){section.remove();host?.classList.remove("rxplay-head")}else mount()}
+   const plain=general?.playtimeWhen===false;whenOn=!plain;showBlank();if(list.classList.contains("rxplay-no-when")!==plain){list.classList.toggle("rxplay-no-when",plain);fit()}
    if(totals!==(general?.playtimeTotal===true)){totals=!totals;if(key&&view==="recent")draw()} // "My Playtime: All-Time Totals"
   }
   showWhen(R.settings.of("general"));
@@ -354,7 +322,7 @@
    if(c[viewKey]&&Object.hasOwn(labels,c[viewKey].newValue))view=c[viewKey].newValue;
    if(c[key]||c[viewKey])draw();
   }
-  const obs=new MutationObserver(()=>{if((!section.isConnected||!host?.querySelector("h1"))&&!timer)timer=setTimeout(()=>{timer=null;mount()},200)});
+  const obs=new MutationObserver(()=>{if(!off&&(!section.isConnected||!host?.querySelector("h1"))&&!timer)timer=setTimeout(()=>{timer=null;mount()},200)});
   window.addEventListener("resize",mount);obs.observe(document.body,{childList:true,subtree:true});
   chrome.storage.onChanged.addListener(changed);init().catch(()=>{});
   return ()=>{stopped=true;sized.disconnect();clearInterval(heartbeat);document.removeEventListener("visibilitychange",seen);window.removeEventListener("blur",left);window.removeEventListener("focus",returned);window.removeEventListener("resize",mount);host?.classList.remove("rxplay-head");obs.disconnect();clearTimeout(timer);chrome.storage.onChanged.removeListener?.(changed);section.remove()};

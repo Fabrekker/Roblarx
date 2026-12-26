@@ -200,8 +200,27 @@
         for (const k of kids.flat()) if (k != null && k !== false) e.append(k);
         return e;
     };
+    // Every "+3" in Roblarx: hover shows who that is and goes away again, a click keeps it open until you click somewhere else.
+    // people = [{ id, name, head, text }] (without an id it's only a picture), rest = how many more there are that nobody can name
+    let list = null, plus = null, held = false, soon = 0, look = 0; const about = new WeakMap();
+    const profile = id => "https://www.roblox.com/users/" + id + "/profile";
+    const shut = () => { clearTimeout(soon); clearInterval(look); plus?.setAttribute("aria-expanded", "false"); list?.remove(); list = plus = null; held = false; };
+    const away = () => { if (!held) { clearTimeout(soon); soon = setTimeout(shut, 200); } };
+    const put = () => {
+        if (!list) return; if (!plus.isConnected) { const again = [...document.querySelectorAll(".rx-plus")].find(b => about.get(b)?.key === about.get(plus).key); if (!again) return shut(); const old = JSON.stringify(about.get(plus)); plus = again; plus.setAttribute("aria-expanded", "true"); if (JSON.stringify(about.get(again)) !== old) fill(); } // drawn again while it was open: it stays open
+        const r = plus.getBoundingClientRect(), w = list.offsetWidth, h = list.offsetHeight; list.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right + w + 16 <= innerWidth ? r.right + 7 : r.left - w - 7)) + "px"; list.style.top = Math.max(8, Math.min(innerHeight - h - 8, r.top + (r.height - h) / 2)) + "px";
+    };
+    const face = p => { const n = R.el("span", { class: "rx-face", text: (p.name || "").slice(0, 1) }); if (p.head) n.append(R.el("img", { src: p.head, alt: "", onerror: e => e.target.remove() })); return n; };
+    const fill = () => { const a = about.get(plus), known = a.people.filter(p => p.id), faces = a.people.filter(p => !p.id && p.head); list.setAttribute("aria-label", a.title);
+        list.replaceChildren(R.el("strong", { text: a.title }), ...known.map(p => R.el("a", { href: profile(p.id) }, face(p), R.el("span", {}, p.name, p.text ? R.el("small", { text: p.text }) : null))), ...(faces.length ? [R.el("div", { class: "rx-menu-faces" }, faces.map(face))] : []), ...(a.rest > 0 ? [R.el("small", { text: a.rest + (a.rest === 1 ? " more player" : " more players") })] : [])); };
+    const reveal = (b, hold) => { clearTimeout(soon); if (b === plus) { if (hold) held = true; return; } if (held && !hold) return; shut(); plus = b; held = hold; b.setAttribute("aria-expanded", "true"); list = R.theme.apply(R.el("div", { class: "rx-friend-menu", role: "region", onmouseenter: () => clearTimeout(soon), onmouseleave: away })); fill(); document.body.append(list); put(); look = setInterval(put, 250); };
+    R.more = (n, { key, title = "More Friends", people = [], rest = 0, cls = "", text = "+" + n, label = n + " more" }) => { const b = R.el("button", { type: "button", class: "rx-plus " + cls, text, "aria-expanded": "false", "aria-label": label, onmouseenter: () => reveal(b, false), onmouseleave: away, onclick: e => { e.preventDefault(); e.stopPropagation(); reveal(b, true); } }); about.set(b, { key, title, people, rest }); return b; };
+    R.more.of = box => !!list && box.contains(plus) ? { list, held } : null; // the list that came out of this box, while it's open
+    const elsewhere = e => { if (list && !list.contains(e.target) && !plus.contains(e.target)) shut(); }, esc = e => { if (list && e.key === "Escape") { const b = plus; shut(); b.focus(); } };
+    document.addEventListener("pointerdown", elsewhere, true); document.addEventListener("keydown", esc, true); addEventListener("resize", put); addEventListener("scroll", put, true);
+    document.addEventListener("roblarx:bye", () => { shut(); document.removeEventListener("pointerdown", elsewhere, true); document.removeEventListener("keydown", esc, true); removeEventListener("resize", put); removeEventListener("scroll", put, true); }, { once: true });
     // Is this one of our own pieces on the page? (Roblox's own boxes can carry a roblarx- class too, so these are named one by one)
-    const OURS = ".roblarx-row, .roblarx-panel, .roblarx-gamecard, .roblarx-toast, .roblarx-alerts, .roblarx-joinpop, .roblarx-sectools, .roblarx-layoutbar, .roblarx-layouttop, .roblarx-layoutbtn, .roblarx-dropline, .roblarx-cardpin, .roblarx-cardring";
+    const OURS = ".rx-friend-menu, .roblarx-row, .roblarx-panel, .roblarx-gamecard, .roblarx-toast, .roblarx-alerts, .roblarx-joinpop, .roblarx-sectools, .roblarx-layoutbar, .roblarx-layouttop, .roblarx-layoutbtn, .roblarx-dropline, .roblarx-cardpin, .roblarx-cardring";
     R.isOurs = n => !!(n && n.closest && n.closest(OURS));
     R.waitFor = (find, timeoutMs = 20_000) => new Promise(resolve => {
         const hit = find();
