@@ -58,7 +58,7 @@
  });
  function start(){
   const place=match()[1], rows=new Map();
-  let dead=false,active=false,tab,anchor,host,original,subOpen=false,seq=0,subSeq=0,scanTimer,refreshAt=0,cursor="",games=[],origin="",next="",busy=false;
+  let dead=false,active=false,tab,anchor,host,original,subOpen=false,seq=0,subSeq=0,scanTimer,refreshAt=0,games=[],origin="",next="",busy=false;
   const section=R.theme.apply(el("section",{class:"rxsv roblarx-panel"}));
   const status=el("small",{role:"status",class:"status"}),grid=el("div",{class:"grid"});
   const sort=el("select",{"aria-label":"Server sort",onchange:choose},["Most Players","Least Players","Lowest Reported Ping","Recommended"].map(option));
@@ -336,6 +336,13 @@
    if(a.length)status.textContent="";
   }
   function restore(){original?.classList.remove("rxsv-native");original=null;cards.hidden=subOpen}
+  // Roblox gives a bookmark with every hundred servers: where the next hundred starts. It's the same one every time and for every order,
+  // so they're kept on this PC: a page you've been to in a game opens with one look, however far it is. LOOK = pages in one look
+  const LOOK=10,got=new Set(),marks=new Map([[0,""]]);let ended=0,lastCount=0;
+  const marksReady=R.store.get("serverMarks").then(all=>{for(const [k,v] of Object.entries(all?.[place]?.m||{}))if(/^[1-9]\d{0,3}$/.test(k)&&typeof v==="string"&&v&&!marks.has(+k))marks.set(+k,v);
+   for(const o of ["Asc","Desc"]){const e=all?.[place]?.e?.[o];if(!ends[o]&&e?.at<=Date.now()&&Array.isArray(e.rows))ends[o]=e}}).catch(()=>{});
+  let marksTimer=0;const keepMarks=()=>{if(!marksTimer)marksTimer=setTimeout(async()=>{marksTimer=0;const all=(await R.store.get("serverMarks").catch(()=>null))||{};all[place]={at:Date.now(),m:Object.fromEntries([...marks].filter(([k])=>k>0&&k<=300)),e:ends}; // and both ends of the list, for the count: opening the page again within 10 minutes leaves that look for you
+   R.store.set("serverMarks",Object.fromEntries(Object.entries(all).sort((a,b)=>b[1].at-a[1].at).slice(0,20))).catch(()=>{})},400)};
   const pages=[],size=10,keys=["players","open","ping","recommended"];
   // Roblox lists 100 servers at a time and allows 3 lookups a minute. So the total comes from both ends of the list (the fullest and the
   // emptiest hundred) and how many are playing: exact when the two ends meet, else worked out (L.serverTotal)
@@ -347,16 +354,23 @@
    if(g&&String(g.rootPlaceId)===String(place)){players=positive(g.playing)||0;playersAt=Date.now()}
   };
   const orderNow=()=>keys[sort.selectedIndex]==="players"?"Desc":"Asc",other=o=>o==="Desc"?"Asc":"Desc",endOf=(o,ms)=>ends[o]&&Date.now()-ends[o].at<ms?ends[o].rows:null;
-  const keepEnd=(o,rows)=>{ends[o]={at:Date.now(),rows:rows.filter(r=>r.maxPlayers>0&&Number.isInteger(r.playing)).map(r=>({id:r.id,playing:r.playing}))}};
+  const keepEnd=(o,rows)=>{ends[o]={at:Date.now(),rows:rows.filter(r=>r.maxPlayers>0&&Number.isInteger(r.playing)).map(r=>({id:r.id,playing:r.playing}))};keepMarks()};
   const otherEnd=async(o,mine=gen)=>{if(!endOf(o,6e5))keepEnd(o,(await listed(o,"",tries=>tries<8&&!dead&&mine===gen&&!document.hidden)).data)};
-  const total=()=>{const o=other(orderNow());return L.serverTotal(pages.flat(),endOf(o,6e5)||[],players,{done:!cursor,fresh:!!endOf(o,6e4)})};
+  const total=()=>{
+   let n=0;while(got.has(n))n++;const whole=n===got.size,near=(whole?pages:pages.slice(0,n*LOOK)).flat(),o=other(orderNow()); // near = everything from the top without a gap
+   return L.serverTotal(near,endOf(o,6e5)||[],players,{done:!!ended,count:whole?near.length:lastCount,fresh:!!endOf(o,6e4),least:whole?0:pages.length*size});
+  };
+  // While it looks for a far page: which one, and about how long when that takes a while
+  let trip=null;const saySearch=held=>{if(!trip)return;const {target,away}=trip,left=L.lookWait(away,Date.now(),held),text="Finding page "+(target+1).toLocaleString("en-US")+"…"+(left?" about "+left+" left":"")+(away>3?" / Only the first time":"");if(status.textContent!==text)status.textContent=text};
   // One lookup of the public list. Asked too often: waits and tries again for as long as `more(tries)` says so
   async function listed(order,token,more){
    for(let tries=0;;tries++){
     try{return await R.liveLookup("https://games.roblox.com/v1/games/"+place+"/servers/Public?limit=100&sortOrder="+order+"&excludeFullGames=false"+(token?"&cursor="+encodeURIComponent(token):""))}
     catch(e){
      if(!e?.again||!more(tries))throw e;
-     for(const until=Date.now()+Math.min(e.again,20000);Date.now()<until;){await new Promise(r=>setTimeout(r,250));if(!more(tries))throw e}
+     // Roblox allows 3 looks a minute and starts counting again on the full minute: one short try, then right when that minute starts
+     const left=60400-Date.now()%60000,pause=Math.max(e.again,tries%2?left:Math.min(left,5000));
+     for(const until=Date.now()+pause;Date.now()<until;){if(tries&&until-Date.now()>500)saySearch(true);await new Promise(r=>setTimeout(r,250));if(!more(tries))throw e}
     }
    }
   }
@@ -378,22 +392,22 @@
   }
   const countText=all=>({text:"Page "+(page+1)+" of "+all.text,title:all.exact?"All servers counted":all.exact===false?"About this many, going by how many people are playing right now":"Roblox has more servers than this"});
   // The count got better: only its words change, so a page number you're typing and the buttons stay as they are
-  const recount=()=>{const s=more.querySelector("small");if(s)Object.assign(s,(({text,title})=>({textContent:text,title}))(countText(total())));if(!cursor){const last=pages.length;for(const b of more.querySelectorAll("button"))if(+b.textContent>last)b.disabled=true}};
+  const recount=()=>{const s=more.querySelector("small");if(s)Object.assign(s,(({text,title})=>({textContent:text,title}))(countText(total())));if(ended){const last=ended;for(const b of more.querySelectorAll("button"))if(+b.textContent>last)b.disabled=true}};
   function pagination(){
-   const have=pages.length,all=total(),first=Math.max(0,Math.min(page-2,(cursor?Math.max(have,all.pages):have)-5));
+   const have=pages.length,all=total(),first=Math.max(0,Math.min(page-2,(ended||Math.max(have,all.pages))-5));
    const control=(title,target,disabled=false)=>{
     const b=btn(title,()=>go(target));b.disabled=disabled||busy;
     if(target===page)b.setAttribute("aria-current","page");
     return b;
    };
    const nums=[];
-   for(let i=first;i<first+5;i++)nums.push(control(String(i+1),i,i>=have&&!cursor)); // always five: the ones this game doesn't have are dimmed
+   for(let i=first;i<first+5;i++)nums.push(control(String(i+1),i,!!ended&&i>=ended)); // always five: the ones this game doesn't have are dimmed
    const jump=el("input",{type:"text",inputmode:"numeric",placeholder:"Page","aria-label":"Go to server page",maxlength:6});
    const submit=()=>{
     const n=Number(jump.value);
-    const now=total(),last=cursor?(now.exact===false?Math.ceil(now.pages*1.25):Infinity):pages.length,over=n>last;
+    const now=total(),last=ended||(now.exact===false?Math.ceil(now.pages*1.25):Infinity),over=n>last;
     if(!/^\d+$/.test(jump.value)||!Number.isSafeInteger(n)||n<1||over){
-     jump.setCustomValidity(over&&n>=1?"This game has "+(cursor?"about ":"")+now.pages.toLocaleString("en-US")+(now.pages===1?" page.":" pages."):"Choose a valid page number.");jump.reportValidity();return;
+     jump.setCustomValidity(over&&n>=1?"This game has "+(ended?"":"about ")+now.pages.toLocaleString("en-US")+(now.pages===1?" page.":" pages."):"Choose a valid page number.");jump.reportValidity();return;
     }
     go(n-1);
    };
@@ -402,12 +416,15 @@
    jump.disabled=busy;
    const apply=btn(busy?"Cancel":"Go",()=>{if(busy)cancelled=true;else submit()});
    const count=el("small",{role:"status",...countText(all)});
-   more.replaceChildren(control("‹ Previous",page-1,!page),...nums,jump,apply,control("Next ›",page+1,page+1>=have&&!cursor),count);
+   more.replaceChildren(control("‹ Previous",page-1,!page),...nums,jump,apply,control("Next ›",page+1,!!ended&&page+1>=ended),count);
    more.hidden=!have;
   }
+  const closest=n=>{while(n>0&&!pages[n])n--;return n};
   function go(target){
-   if(busy||target===page||target<0)return;
-   if(target>=pages.length){if(cursor)load(true,target);return}
+   if(busy||target===page||target<0||ended&&target>=ended)return;
+   if(!got.has(Math.floor(target/LOOK))){load(true,target);return}
+   if(!pages[target]&&target>page){go((Math.floor(target/LOOK)+1)*LOOK);return} // a shorter hundred: on to the next one
+   target=closest(target);if(target===page)return;
    display(target,++seq,true);
   }
   function display(index,turn,scroll){
@@ -426,7 +443,7 @@
    });else mask(false);
   }
   // Puts one answer of Roblox's list behind what's there
-  async function take(result,token,fresh=false){
+  async function take(result,look,fresh=false){
    const mode=keys[sort.selectedIndex],known=new Set(fresh?[]:pages.flat().map(r=>r.id)),now=gen;
    const data=result.data.filter(r=>{
     if(!valid(r.id)||known.has(r.id)||!(r.maxPlayers>0)||!Number.isInteger(r.playing))return false;
@@ -434,7 +451,7 @@
    });
    const ages=await history(place,data.map(r=>r.id),fresh&&!result.nextPageCursor&&data.length===result.data.length,Date.now()).catch(()=>new Map());
    if(dead||now!==gen)return null;
-   if(fresh){pages.length=0;rows.clear();failedImages.clear();page=0}
+   if(fresh){pages.length=0;got.clear();ended=lastCount=0;rows.clear();failedImages.clear();page=0}
    if(mode==="players")data.sort((a,b)=>b.playing-a.playing);
    if(mode==="open")data.sort((a,b)=>(b.maxPlayers-b.playing)-(a.maxPlayers-a.playing));
    if(mode==="ping")data.sort((a,b)=>(a.ping??Infinity)-(b.ping??Infinity));
@@ -442,40 +459,48 @@
     r.row={id:r.id,playing:r.playing,maxPlayers:r.maxPlayers,ping:r.ping,age:ages.get(r.id),
      apiRegion:typeof r.serverRegion==="string"?r.serverRegion.trim():"",running:positive(r.placeVersion),published:positive(r.latestPlaceVersion),game:document.querySelector("h1")?.textContent.trim()||"Roblox"};
    }
-   for(let i=0;i<data.length;i+=size)pages.push(data.slice(i,i+size));
-   cursor=result.nextPageCursor&&result.nextPageCursor!==token?result.nextPageCursor:"";
+   const mark=result.nextPageCursor&&result.nextPageCursor!==marks.get(look)?result.nextPageCursor:"";
+   // Servers move while you go through the list, so a few come up twice and are left out: the rest still fills all ten pages, page 60 is page 60
+   if(mark&&data.length>=LOOK&&data.length<LOOK*size)for(let i=0,at=0;i<LOOK;i++){const n=Math.ceil((data.length-at)/(LOOK-i));pages[look*LOOK+i]=data.slice(at,at+n);at+=n}
+   else for(let i=0;i<data.length;i+=size)pages[look*LOOK+i/size]=data.slice(i,i+size);
+   got.add(look);if(mark){if(marks.get(look+1)!==mark){marks.set(look+1,mark);keepMarks()}}else if(data.length||!look){lastCount=look*LOOK*size+data.length;ended=look*LOOK+Math.ceil(data.length/size)}
    return data;
   }
   async function load(append,target=0){
-   if(dead||busy||document.hidden||subOpen||!active||(!append&&Date.now()<refreshAt)||append&&!cursor)return;
+   if(dead||busy||document.hidden||subOpen||!active||(!append&&Date.now()<refreshAt))return;
    const turn=++seq;
    busy=sort.disabled=refresh.disabled=true;cancelled=fetchingFaces=false;mask(true);pagination();status.textContent="Checking Servers…";
    try{
-    await ready;
+    await Promise.all([ready,marksReady]);
     const order=orderNow(),on=()=>!dead&&turn===seq&&!cancelled,crowd=countPlayers().catch(()=>{});
     if(!append)gen++;
-    let fresh=!append,counting=null;
-    while(on()&&(fresh||cursor&&target>=pages.length)){
-     const token=fresh?"":cursor,result=await listed(order,token,tries=>on()&&(append||tries<2));
+    let fresh=!append,counting=null,want=Math.floor(target/LOOK);
+    while(on()&&(fresh||!got.has(want))){
+     let look=0;if(!fresh)for(const k of marks.keys())if(k<=want&&k>look&&!got.has(k))look=k; // the bookmark closest to it
+     if(!fresh&&!look&&got.has(0))break;
+     if(!fresh){trip={target,away:want-look+1};saySearch(false)}
+     let result;try{result=await listed(order,marks.get(look),tries=>on()&&(append||tries<2))}
+     catch(e){if(!look||e?.again||!/^400\b/.test(e?.message||""))throw e;for(const k of [...marks.keys()])if(k>=look&&!got.has(k-1))marks.delete(k);keepMarks();if(marks.has(look))throw e;continue} // Roblox doesn't take this bookmark anymore: from the one before it
      if(!on())return;
      if(!Array.isArray(result?.data))throw Error("missing list");
      if(fresh){keepEnd(order,result.data);if(result.nextPageCursor){counting=Promise.all([crowd,otherEnd(other(order)).catch(()=>{})]);await Promise.race([counting,new Promise(r=>setTimeout(r,1500))])}}
-     const data=await take(result,token,fresh);
+     const data=await take(result,look,fresh);
      if(!data||!on())return;
-     fresh=false;
-     if(!cursor||target<pages.length||!data.length)break;
-     pagination();status.textContent="Finding page "+(target+1).toLocaleString("en-US")+"… "+pages.length.toLocaleString("en-US")+" so far";
-     await new Promise(resolve=>setTimeout(resolve,1500));
+     if(fresh){fresh=false;if(got.has(want))break}
+     if(ended&&target>=ended){target=ended-1;want=Math.floor(target/LOOK)}
+     else if(!data.length&&!result.nextPageCursor){target=look*LOOK-1;want=look-1} // the game has fewer servers now than when the bookmark was made
+     if(got.has(want))break;
+     pagination();
     }
     if(cancelled||dead||turn!==seq)return;
     if(!pages.length){restore();status.textContent="No public servers available.";grid.replaceChildren();return}
-    display(Math.min(target,pages.length-1),turn,append);
+    display(closest(Math.min(target,pages.length-1)),turn,append);
     if(!append){const mine=gen;counting?.then(()=>{if(mine===gen&&!dead&&!busy)recount()})}
    }catch{
     if(turn!==seq||dead)return;
     if(!rows.size){restore();grid.replaceChildren()}
     status.textContent="Server details unavailable. Try refreshing later.";
-   }finally{if(turn===seq){busy=sort.disabled=refresh.disabled=false;pagination();if(!fetchingFaces)mask(false);if(cancelled)status.textContent="";refreshAt=Date.now()+2000}}
+   }finally{if(turn===seq){trip=null;busy=sort.disabled=refresh.disabled=false;pagination();if(!fetchingFaces)mask(false);if(cancelled)status.textContent="";refreshAt=Date.now()+2000}}
   }
   const art=new Map(),pending=new Set();
   async function loadArt(){

@@ -644,20 +644,22 @@
     };
     L.LISTED = 2000; // above this it's only "2,000+": Roblox doesn't list every server of a giant game, and where it stops differs (143,000 playing: about 2,000 listed, 303,000 playing: more than 3,300)
     // How many public servers a game has. near = the ones loaded so far, far = the hundred from the other end of the list, players = everyone in the game
-    L.serverTotal = (near, far, players, { done = false, fresh = true } = {}) => {
+    L.serverTotal = (near, far, players, { done = false, fresh = true, count = near.length, least = 0 } = {}) => {
         const num = n => n.toLocaleString("en-US"), say = (servers, exact) => { const pages = Math.max(1, Math.ceil(servers / 10)), a = exact ? "" : "~"; return { servers, pages, exact, text: `${a}${num(pages)} (${a}${num(servers)} ${servers === 1 ? "server" : "servers"})` }; };
         const atLeast = n => ({ servers: n, pages: Math.ceil(n / 10), exact: null, text: `${num(Math.ceil(n / 10))}+ (${num(n)}+ servers)` });
         const have = near.length, ids = new Set(near.map(s => s.id)), rest = far.filter(s => !ids.has(s.id)), both = have + rest.length;
-        if (done) return say(have, true);
+        if (done) return say(count, true);
         if (rest.length < far.length) return say(both, fresh); // the two ends meet: that's all of them
         const left = players - [...near, ...rest].reduce((n, s) => n + s.playing, 0);
-        if (!far.length || !(players > 0)) return atLeast(have);
+        if (!far.length || !(players > 0)) return atLeast(Math.max(least, have));
         const sorted = list => list.map(s => s.playing).sort((a, b) => a - b), n = sorted(near), f = sorted(far), full = n[n.length >> 1] >= f[f.length >> 1];
         const hi = full ? n[0] : f[0], lo = full ? f[f.length - 1] : n[n.length - 1], between = Math.max(1, (hi + lo) / 2); // the ones in the middle are as full as something between the two ends
-        const servers = both + Math.max(0, left) / between; if (servers > L.LISTED) return atLeast(Math.max(L.LISTED, have));
+        const servers = both + Math.max(0, left) / between; if (servers > L.LISTED) return atLeast(Math.max(L.LISTED, least, have));
         const step = servers >= 500 ? 50 : 10;
-        return say(Math.max(both + 1, Math.round(servers / step) * step), false);
+        return say(Math.max(both + 1, least + 10, Math.round(servers / step) * step), false);
     };
+    // How long `looks` more looks at a server list take: Roblox allows 3 a minute and counts from the full minute
+    L.lookWait = (looks, now, held = true) => { const minutes = Math.ceil((held ? looks : looks - 3) / 3); if (minutes < 1) return ""; const s = Math.ceil((60_000 - now % 60_000) / 1000) + 60 * (minutes - 1); return s < 60 ? `${s}s` : `${Math.ceil(s / 60)}m`; }; // held = this minute's three are used up
     // Hard speed limit: how long to wait so no 60 seconds ever hold more than `max` requests (times = past requests)
     L.waitForSlot = (times, now, max = 60) => {
         const recent = times.filter(t => now - t < 60_000);

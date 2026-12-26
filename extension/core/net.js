@@ -62,7 +62,7 @@
         const until = Math.max(s.until, pauseUntil) - Date.now(); if (until > 0) throw later(until);
         if (recent() >= 50) throw later(5000);
         const res = await go(url, { credentials: "include", headers: { Accept: "application/json" } });
-        if (res.status === 429) { slowed.set(path, { until: Date.now() + s.next, next: Math.min(s.next * 2, 5 * 60_000) }); log("Roblox said slow down; pausing this lookup", s.next / 1000, "s"); throw later(s.next); }
+        if (res.status === 429) { slowed.set(path, { until: Date.now() + s.next, next: Math.min(s.next * 2, /\/servers\/\w+$/.test(path) ? 5000 : 5 * 60_000) }); log("Roblox said slow down; pausing this lookup", s.next / 1000, "s"); throw later(s.next); }
         if (!res.ok) throw new Error(`${res.status} ${url}`);
         slowed.delete(path); return res.json();
     }
