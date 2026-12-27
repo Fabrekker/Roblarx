@@ -84,15 +84,26 @@
         async function refreshPresence(ids, kind) {
             const want = L.pickedFirst(ids || st.friends.map(f => f.id), picks());
             if (!want.length) return;
-            const now = await R.api.presence(want, kind === "live" && want.length <= 50);
+            const now = await R.api.presence(want, !!kind && kind !== "backup" && want.length <= 100);
             Object.assign(st.presence, now); signsNow();
             for(const id of want)if(now[id])observed.set(String(id),Date.now());else observed.delete(String(id));
             R.updateGameFriends?.();
             // Play time is kept by background.js, which also watches when no Roblox tab is open
             try { chrome.runtime.sendMessage({ type: "presence", me: st.me.id, presence: now })?.catch?.(() => { }); } catch { /* Roblarx was just updated */ }
-            if (kind) R.stats.bump(kind);
+            if (kind === "live" || kind === "backup") R.stats.bump(kind);
             redraw();
         }
+
+        // Looking at someone, or back on this tab: where they are right now, not at the next round
+        const looked = new Map();
+        const lookNow1 = id => { id = String(id); if (st.stopped || Date.now() - Math.max(looked.get(id) || 0, observed.get(id) || 0) < 3000) return; looked.set(id, Date.now()); refreshPresence([id], "look").catch(() => { }); };
+        let awaySince = 0;
+        const backHere = () => {
+            if (document.visibilityState !== "visible") { awaySince = Date.now(); return; }
+            if (!st.me || st.stopped || !st.friends.length || Date.now() - awaySince < 2000) return;
+            const b = L.checkBatch(st.friends, picks(), st.presence, st.turn); st.turn = b.next; refreshPresence(b.ids, "look").catch(() => { });
+        };
+        document.addEventListener("visibilitychange", backHere); cleanups.push(() => document.removeEventListener("visibilitychange", backHere));
 
         (async () => {
             // Fast start: draw from what was saved last time (you, your friends, their last statuses) right away, and check
@@ -121,6 +132,7 @@
             if (isHome()) await syncHome();
             if (isConnections()) mountConnectionsPage();
             startUpdates();
+            if (st.friends.length) refreshPresence(L.checkBatch(st.friends, picks(), st.presence, 0).ids, "look").catch(() => { }); // the list itself can take a while: where they are doesn't wait for it
             await loading;
             refreshPresence(null).catch(e => R.log("presence failed", e)).then(refreshHeads);
         })();
@@ -190,7 +202,7 @@
         cleanups.push(() => clearInterval(signTimer));
 
         // ---------- Updates: live first, a backup check on a timer ----------
-        let backupTimer, liveTimer, liveIds = new Set(), friendsTimer;
+        let backupTimer, liveTimer, liveAgain, liveIds = new Set(), friendsTimer;
         function restartBackup() {
             clearInterval(backupTimer);
             const secs = Math.max(5, Number(cfg().backupSeconds) || 10);
@@ -203,7 +215,7 @@
         }
         function startUpdates() {
             restartBackup();
-            cleanups.push(() => clearInterval(backupTimer));
+            cleanups.push(() => { clearInterval(backupTimer); clearTimeout(liveTimer); clearTimeout(liveAgain); });
             cleanups.push(R.live.on(n => {
                 if (!cfg().live || !st.me) return;
                 if (L.isPresenceNs(n.ns)) {
@@ -213,8 +225,10 @@
                     clearTimeout(liveTimer);
                     liveTimer = setTimeout(() => { // a burst of changes = one request
                         const all = liveIds.has("*"); const list = [...liveIds].filter(x => x !== "*"); liveIds = new Set();
-                        refreshPresence(all ? L.checkBatch(st.friends, picks(), st.presence, st.turn).ids : list, "live").catch(() => { });
-                    }, 400);
+                        const ids = all ? L.checkBatch(st.friends, picks(), st.presence, st.turn).ids : list, spot = () => ids.map(id => { const p = st.presence[id] || {}; return [p.userPresenceType, p.gameId, p.placeId].join(); }).join("|"), was = spot();
+                        // The message can be ahead of Roblox's own answer: still the same = once more in a moment
+                        refreshPresence(ids, "live").then(() => { if (spot() === was && !st.stopped) { clearTimeout(liveAgain); liveAgain = setTimeout(() => refreshPresence(ids, "look").catch(() => { }), 2000); } }).catch(() => { });
+                    }, 150);
                 } else if (L.isFriendsNs(n.ns)) {
                     clearTimeout(friendsTimer);
                     friendsTimer = setTimeout(() => loadFriends(true).then(() => refreshPresence(null)).catch(() => { }), 3000);
@@ -284,7 +298,7 @@
                 get(id) {
                     const friend = friendOf(id);
                     if (!friend) return null;
-                    lookForClue(id); lookForSign(id);
+                    lookNow1(id); lookForClue(id); lookForSign(id);
                     return {
                         friend, presence: st.presence[id], play: st.play[id], sign: isFake(id) ? signs[id] : null,
                         lastWith: ((st.play[id] && st.play[id].last && st.play[id].last.w) || []).map(friendOf).filter(Boolean).map(f => ({ id: f.id, name: f.displayName || f.name, username: f.name, head: st.heads[f.id] })),

@@ -543,6 +543,9 @@
     // Roblox only tells you the server when that friend lets you join, so no server = no Join button.
     L.canJoin = p => L.presenceKind(p) === "game" && !!(p && p.gameId);
     // Roblox's own link for joining one exact person (opens the app; follows them if they just switched servers)
+    // Friends said to be in this server who really are, as far as Roblox says right now. Its server lists can be minutes behind, someone's own status isn't.
+    // No answer about someone, or their server is private = they stay
+    L.reallyIn = (people, now, server) => people.filter(f => { const p = now && now[String(f.id)]; return !p || p.isRestricted || (L.presenceKind(p) === "game" && (!p.gameId || p.gameId === server)); });
     L.joinLink = id => (/^\d{1,19}$/.test(String(id)) ? `roblox://userId=${id}` : "");
 
     // A saved color if it's a real one (#rrggbb), else the normal one

@@ -64,6 +64,18 @@
             }
             return null;
         }
+        // Join on a friend's server: is one of them still in it? The card can be older than where they are, and that link only knows the old server.
+        // Not in there anymore = the normal Join on that friend, which goes where they are now (or says they left)
+        async function stillIn(s, href) {
+            const place = (/placeId=(\d+)/.exec(href) || [])[1];
+            const ids = s.who.map(w => String(w.id)), now = await Promise.race([R.api.presence(ids.slice(0, 50), true).catch(() => null), new Promise(r => setTimeout(r, SLOW * 2, null))]), at = id => now && now[id];
+            if (ids.some(id => at(id)?.gameId === s.id && L.presenceKind(at(id)) === "game")) return null;
+            if (ids.some(id => at(id) && (at(id).isRestricted || (L.presenceKind(at(id)) === "game" && !at(id).gameId)))) { // Roblox keeps their server private: its own list decides
+                const list = await Promise.race([R.liveLookup(`https://games.roblox.com/v1/games/${place}/servers/Friend?limit=25`).then(r => r?.data, () => null), new Promise(r => setTimeout(r, SLOW, null))]);
+                if (list?.some(x => x.id === s.id)) return null;
+            }
+            return s.who.find(w => L.canJoin(at(String(w.id)))) || s.who.find(w => L.presenceKind(at(String(w.id))) === "game") || s.who[0];
+        }
         // A sub-place only the game itself lets you into: Roblox lists no public servers for it at all, and the friend's isn't in the
         // friends' list either. Looked at twice; anything that isn't clear counts as open, so then it's a normal join
         async function closedPlace(p, alive) {
@@ -118,7 +130,7 @@
             if (instead && !pop) await show(f ? f.displayName || f.name : "", "", null, friend);
         }
         const inside = new MutationObserver(swap), outside = new MutationObserver(r => { if (r.some(x => [...x.addedNodes, ...x.removedNodes].some(n => n.nodeType === 1 && !n.classList.contains("roblarx-joinpop")))) { swap(); requestAnimationFrame(swap); } });
-        async function show(who, game, server, friend, pick, link) { // pick = Server search is still looking (features/server-pick.js); link = a friend's Join, opened from here once it's sure they're there
+        async function show(who, game, server, friend, pick, link, check) { // pick = Server search is still looking (features/server-pick.js); link = a friend's Join, opened from here once it's sure they're there
             close(); const mine = turn; began = performance.now(); job = pick ? pick.job : null;
             const ping = !server && (friend || pick) ? el("span", { text: pick ? "Finding a server..." : "Checking..." }) : null;
             const joining = (name, place) => name ? el("div", { class: "roblarx-join-who" }, "Joining ", el("b", { text: name }), place ? [" in ", el("b", { text: place })] : null) : place ? el("div", { class: "roblarx-join-who" }, "Joining ", el("b", { text: place })) : null, line = server ? null : joining(who, game);
@@ -126,6 +138,11 @@
                 server ? el("div", { class: "roblarx-join-who", text: game }) : line,
                 server ? R.serverInfo(server) : ping ? el("div", { class: "roblarx-join-ping rxsv" }, pick ? null : "Ping:", ping) : null,
                 el("div", { class: "roblarx-join-btn", role: "status" }, el("span", { class: "roblarx-join-spin" }), "Loading..."));
+            if (check) { // { href, server }: a friend's server, only opened once they're really in it
+                holding = mine; const went = await stillIn(check.server, check.href).catch(() => check.server.who[0]); if (mine !== turn) return; holding = 0; // closed: called off
+                if (went) { const id = String(went.id); return show(went.name, "", null, id, null, { href: L.joinLink(id), done: false }); }
+                open(check.href); began = performance.now();
+            }
             let known = null, main = false;
             if (link) { // { href, done }: done = opened, or not going to be
                 const row = ping.parentElement; holding = mine; let r = await stillThere(friend, () => mine === turn, () => row.replaceChildren(el("span", { text: "Checking if they're still in the game..." })));
@@ -175,7 +192,13 @@
         }
         const click = e => {
             const a = e.button === 0 && e.target.closest && e.target.closest("a.roblarx-gc-join, a.roblarx-alert-join, a.roblarx-server-join, a.roblarx-play-join, a.roblarx-topgame-join");
-            if (!a || !on()) return; const href = a.getAttribute("href") || "", friend = (/userId=(\d+)/i.exec(href) || [])[1], link = friend && !a.rxServer ? { href, done: false } : null;
+            if (!a) return;
+            if (a.rxServer?.who?.length) { // also with the pop-up switched off: never into a server they left
+                const s = a.rxServer, href = a.getAttribute("href") || ""; e.preventDefault();
+                if (on()) return void show("", s.game || "", s, null, null, null, { href, server: s }).catch(() => { holding = 0; open(L.joinLink(s.who[0].id)); });
+                return void stillIn(s, href).catch(() => s.who[0]).then(went => open(went ? L.joinLink(went.id) : href));
+            }
+            if (!on()) return; const href = a.getAttribute("href") || "", friend = (/userId=(\d+)/i.exec(href) || [])[1], link = friend && !a.rxServer ? { href, done: false } : null;
             if (link) e.preventDefault(); // opened from the pop-up in a moment, unless they left
             show(a.dataset.who || "", a.rxServer?.game || a.dataset.game || "", a.rxServer, friend, null, link).catch(() => { holding = 0; if (link && !link.done) { link.done = true; open(href); } }); // whatever goes wrong: the join itself always goes on
         };

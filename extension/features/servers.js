@@ -82,31 +82,46 @@
    f.set(0);return f;
   }
   const friendTab=fold("friends","Friend Servers"),privateTab=fold("private","Private Servers");
-  let friendRows=[],friendKey="",friendAt=0,friendBusy=false,friendTimer,theirFriends=null;
+  let friendRows=[],friendKey="",friendAt=0,friendGood=0,listAt=0,listGood=0,lastList=null,listSoon=false,friendBusy=false,friendAgain=false,friendSoon=0,friendTimer,theirFriends=null;
   R.store.get("serverTabs").then(s=>{if(typeof s?.private==="boolean"){opened.private=s.private;privateTab.sync()}}).catch(()=>{});
-  // Roblox's own list of the servers your friends are in: players and ping come with it. Every 15 seconds while you look at it
+  // Roblox's own list of the servers your friends are in: players and ping come with it. Roblox allows 3 looks a minute at it, so that's every 30
+  // seconds. Where those friends are right now is asked every 6 seconds, at once when you come back to the tab and when Roblox says somebody moved. That
+  // decides who's shown: a card never stays when they left
   async function loadFriends(){
-   if(dead||friendBusy||document.hidden||!active||subOpen||Date.now()-friendAt<(opened.friends||!friendRows.length?14000:55000))return;
+   if(dead||document.hidden||!active||subOpen)return;
+   if((friendRows.length||awayRows.length)&&Date.now()-friendGood>60000){friendRows=[];awayRows=[];drawFriends()} // no answer for a minute: better nothing than where they were
+   const wantList=Date.now()-listAt>=(listSoon?12000:30000);
+   if(friendBusy||!wantList&&Date.now()-friendAt<(opened.friends?6000:30000))return;
    friendBusy=true;friendAt=Date.now();
    try{
     const me=await R.api.me().catch(()=>null);if(!me?.id||dead)return;
     const [known,play,order,bells]=(await Promise.all(["friends:","play:","order:","alerts:"].map(k=>R.store.get(k+me.id)))).map(x=>x||{}),heads={...known.heads};
     const picks=[order,bells].map(x=>Array.isArray(x)?x:[]),mineFirst=list=>{const by=new Map(list.map(w=>[w.id,w]));return L.pickedFirst([...by.keys()],...picks).map(id=>by.get(String(id))).filter(Boolean)}; // pinned, then belled
     const names=new Map((known.list||[]).map(f=>[String(f.id),f.displayName||f.name]));
-    const res=await R.request("https://games.roblox.com/v1/games/"+place+"/servers/Friend?limit=25");if(dead)return;
+    let newList=false;
+    if(wantList){listAt=Date.now();listSoon=false;const got=await R.request("https://games.roblox.com/v1/games/"+place+"/servers/Friend?limit=25").catch(()=>null);if(dead)return;if(got){lastList=got;listGood=Date.now();newList=true}}
+    const res=lastList;if(!res)return;
+    const people=new Map((res.data||[]).flatMap(r=>r.players||[]).filter(p=>p?.id).map(p=>[String(p.id),names.get(String(p.id))||p.displayName||p.name||"Friend"]));
+    for(const [id,x] of Object.entries(play))if(x&&x.v==="game"&&!x.a&&String(x.pl)===String(place)&&names.has(id)&&Date.now()-x.s<6e5)people.set(id,names.get(id));
+    for(const [id,x] of Object.entries(play))if(x&&x.v==="game"&&names.has(id)&&(res.data||[]).some(r=>r.id===x.g))people.set(id,names.get(id));
+    const asks=L.pickedFirst([...people.keys()],...picks).slice(0,100),now=asks.length?await R.api.presence(asks,true).catch(()=>null):null;if(dead)return;
+    if(asks.length&&!now&&!newList)return; // no answer: what's shown stays for a minute at most
+    friendGood=Date.now();
+    if(now&&asks.some(id=>L.presenceKind(now[id])==="game"&&String(now[id].placeId)===String(place)&&now[id].gameId&&!(res.data||[]).some(r=>r.id===now[id].gameId)))listSoon=true; // in a server that's not in this list yet
     const list=(res?.data||[]).filter(r=>valid(r.id)).map(r=>{
      const who=new Map((r.players||[]).filter(p=>p?.id).map(p=>[String(p.id),{id:String(p.id),name:names.get(String(p.id))||p.displayName||p.name||"Friend"}]));
      for(const [id,x] of Object.entries(play))if(x&&x.v==="game"&&x.g===r.id&&names.has(id))who.set(id,{id,name:names.get(id)});
-     return {id:r.id,playing:r.playing,maxPlayers:r.maxPlayers,ping:r.ping,apiRegion:typeof r.serverRegion==="string"?r.serverRegion.trim():"",running:positive(r.placeVersion),published:positive(r.latestPlaceVersion),game:document.querySelector("h1")?.textContent.trim()||"Roblox",who:mineFirst([...who.values()]),tokens:(()=>{const own=new Set((r.players||[]).map(p=>p?.playerToken).filter(Boolean));return (r.playerTokens||[]).filter(t=>typeof t==="string"&&t&&!own.has(t)).slice(0,20)})()};
+     return {id:r.id,playing:r.playing,maxPlayers:r.maxPlayers,ping:r.ping,apiRegion:typeof r.serverRegion==="string"?r.serverRegion.trim():"",running:positive(r.placeVersion),published:positive(r.latestPlaceVersion),game:document.querySelector("h1")?.textContent.trim()||"Roblox",who:L.reallyIn(mineFirst([...who.values()]),now,r.id),tokens:(()=>{const own=new Set((r.players||[]).map(p=>p?.playerToken).filter(Boolean));return (r.playerTokens||[]).filter(t=>typeof t==="string"&&t&&!own.has(t)).slice(0,20)})()};
     }).filter(s=>s.who.length);
-    const others=await elsewhere(res,play,names,new Set(list.flatMap(s=>s.who).map(w=>w.id)),mineFirst);if(dead)return;
+    const others=await elsewhere(res,play,people,new Set(list.flatMap(s=>s.who).map(w=>w.id)),mineFirst,now);if(dead)return;
     const need=[...new Set([...list,...others].flatMap(s=>s.who).map(w=>w.id).filter(id=>!heads[id]))].slice(0,50);
     if(need.length){const t=await R.request("https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds="+need.join(",")+"&size=150x150&format=Png&isCircular=true").catch(()=>({}));for(const x of t.data||[])if(safeImage(x.imageUrl))heads[x.targetId]=x.imageUrl}
     if(dead)return;for(const s of list){for(const w of s.who)w.head=heads[w.id]||"";metadata(s);s.others=othersOf(s)}
     for(const g of others)for(const w of g.who)w.head=heads[w.id]||"";
     friendRows=list;awayRows=others;drawFriends();await loadOthers(list);
-   }catch{ /* signed out, or Roblox is busy: what's shown stays, the next round tries again */ }finally{friendBusy=false}
+   }catch{ /* signed out, or Roblox is busy: what's shown stays, the next round tries again */ }finally{friendBusy=false;if(friendAgain){friendAgain=false;friendsNow()}}
   }
+  function friendsNow(){if(friendBusy){friendAgain=true;return}friendAt=0;loadFriends()}
   // Friends playing this game who aren't in any of those servers: in a subplace (by its name when Roblox shows it), or in the
   // main place in a server Roblox doesn't list. Asked again right here, so nobody who just left or moved is in it
   let awayRows=[];const missing=new Map(),subNames=new Map();
@@ -118,18 +133,18 @@
    }
    return subNames.get(pp);
   }
-  async function elsewhere(res,play,names,listed,mineFirst){
-   const maybe=mineFirst(Object.entries(play).filter(([id,x])=>x&&x.v==="game"&&!x.a&&String(x.pl)===String(place)&&names.has(id)&&!listed.has(id)&&Date.now()-x.s<6e5).map(([id])=>({id,name:names.get(id)}))).slice(0,50);
+  async function elsewhere(res,play,people,listed,mineFirst,now){
+   const maybe=mineFirst([...people].filter(([id])=>!listed.has(id)).map(([id,name])=>({id,name}))).slice(0,50);
    for(const id of missing.keys())if(!maybe.some(w=>w.id===id))missing.delete(id);
    if(!maybe.length)return [];
-   let now;try{now=await R.api.presence(maybe.map(w=>w.id))}catch{return awayRows}
+   if(!now)return awayRows;
    const groups=new Map();
    for(const w of maybe){
     const p=now[w.id];if(L.presenceKind(p)!=="game"||!p.placeId||String(p.rootPlaceId)!==String(place)){missing.delete(w.id);continue}
     const sub=L.inSubPlace(p),at=missing.get(w.id)||Date.now();
-    if(sub)missing.delete(w.id);else{missing.set(w.id,at);if(res?.nextPageCursor||Date.now()-at<25000)continue} // Roblox's list can be a moment behind: only when they're still not in it on a later look
+    if(sub)missing.delete(w.id);else{missing.set(w.id,at);if(res?.nextPageCursor||listGood-at<10000)continue} // Roblox's list can be a moment behind: only when they're still not in it on a later look
     const pp=String(p.placeId),key=(sub?"sub:"+pp:"private")+":"+(p.gameId||w.id); // one card for each server, so Try to Join is about everyone on it
-    if(!groups.has(key))groups.set(key,{id:key,sub,pp,title:sub?await nameOfSub(pp,play[w.id]):"",who:[],others:[]});groups.get(key).who.push(w);
+    if(!groups.has(key))groups.set(key,{id:key,sub,pp,title:sub?await nameOfSub(pp,play[w.id]||{}):"",who:[],others:[]});groups.get(key).who.push(w);
    }
    return [...groups.values()].sort((a,b)=>b.sub-a.sub);
   }
@@ -641,14 +656,16 @@
     schedule();
    }else if(anchor?.parentElement?.contains(e.target)&&!tab.contains(e.target)){toggle(false);schedule()}
   };
-  const visible=()=>{if(document.hidden){active=false;seq++;busy=false;return}refreshAt=0;scan()};
+  const visible=()=>{if(document.hidden){active=false;seq++;busy=false;return}refreshAt=0;if(Date.now()-friendAt>2000)friendAt=0;scan()};
+  // Roblox's own live message: a friend went somewhere. A few at once = one look, and a second one for when its answer is a moment behind
+  const moved=R.live.on(n=>{if(!L.isPresenceNs(n.ns)||friendSoon||document.hidden||!active)return;friendSoon=setTimeout(()=>{listSoon=true;friendsNow();friendSoon=setTimeout(()=>{friendSoon=0;friendsNow()},2500)},200)});
   obs.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["class","hidden","aria-selected","data-server-region","data-place-version","data-latest-place-version","src","srcset","data-src","data-gameinstance-id","data-game-instance-id","data-job-id","data-server-id","data-game-id","data-gameinstanceid","data-place-id"]});
   document.addEventListener("visibilitychange",visible);document.addEventListener("click",navigate,true);
   window.addEventListener("hashchange",schedule);
   if(location.hash.includes("game-instances"))mask(true);
-  friendTimer=setInterval(loadFriends,5000);
+  friendTimer=setInterval(loadFriends,1500);
   scan();
-  return ()=>{dead=true;fitCrowd.disconnect();clearInterval(friendTimer);privateTab.native?.classList.remove("rxsv-shut","rxsv-owned");theirFriends?.classList.remove("rxsv-native");document.querySelectorAll(FRIENDS).forEach(n=>n.classList.remove("rxsv-native"));friendTab.box.remove();privateTab.box.remove();fitFaces.disconnect();mask(false);clearTimeout(scanTimer);obs.disconnect();restorePanel();restore();section.remove();tab?.parentElement?.classList.remove("rxsv-tabs");tab?.remove();document.removeEventListener("visibilitychange",visible);document.removeEventListener("click",navigate,true);window.removeEventListener("hashchange",schedule)};
+  return ()=>{dead=true;moved();clearTimeout(friendSoon);fitCrowd.disconnect();clearInterval(friendTimer);privateTab.native?.classList.remove("rxsv-shut","rxsv-owned");theirFriends?.classList.remove("rxsv-native");document.querySelectorAll(FRIENDS).forEach(n=>n.classList.remove("rxsv-native"));friendTab.box.remove();privateTab.box.remove();fitFaces.disconnect();mask(false);clearTimeout(scanTimer);obs.disconnect();restorePanel();restore();section.remove();tab?.parentElement?.classList.remove("rxsv-tabs");tab?.remove();document.removeEventListener("visibilitychange",visible);document.removeEventListener("click",navigate,true);window.removeEventListener("hashchange",schedule)};
  }
  R.feature({id:"servers",matches:()=>!!match(),start});
 })();

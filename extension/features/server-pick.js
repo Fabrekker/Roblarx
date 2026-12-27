@@ -21,7 +21,12 @@
     }
     async function find(place) {
         const me = ((await R.store.get("me")) || {}).id;
-        const friend = mine().serverPickAlone === true ? null : L.pickFriendServer((await R.request(`https://games.roblox.com/v1/games/${place}/servers/Friend?limit=25`, {}, true).catch(() => null))?.data);
+        let near = mine().serverPickAlone === true ? [] : ((await R.request(`https://games.roblox.com/v1/games/${place}/servers/Friend?limit=25`, {}, true).catch(() => null))?.data || []).map(s => ({ ...s, players: (s.players || []).filter(p => p && p.id) })).filter(s => s.players.length);
+        if (near.length) { // that list can be behind: only a server they're in right now
+            const ids = [...new Set(near.flatMap(s => s.players.map(p => String(p.id))))].slice(0, 50), now = await Promise.race([R.api.presence(ids, true).catch(() => null), wait(1500).then(() => null)]);
+            near = near.map(s => ({ ...s, players: L.reallyIn(s.players, now, s.id) }));
+        }
+        const friend = L.pickFriendServer(near);
         if (friend) {
             const who = friend.players[0], f = me && ((await R.store.get("friends:" + me))?.list || []).find(x => String(x.id) === String(who.id));
             return { server: friend, who: f?.displayName || f?.name || who.displayName || who.name || "a friend" };
