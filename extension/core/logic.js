@@ -629,7 +629,7 @@
     L.newerVersion = (a, b) => { const p = v => (/^\d+(\.\d+){0,3}$/.test(v || "") ? v.split(".").map(Number) : null), x = p(a), y = p(b); if (!x || !y) return false; for (let i = 0; i < 4; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
     // The bar under the version: does Roblarx work on the page you're on, and if not, what's wrong (the worst thing first).
     // page = what the page itself answered (content.js), null = no answer
-    const PARTS = { friendPins: "The friends list", homeLayout: "The Home layout", continueLive: "Continue live", joinPop: "The Join window", activityLook: "The new look", quickCards: "Quick Play", myPlaytime: "My Playtime", robuxUsd: "Robux prices", searchTop: "Search", serverPick: "Server picks", servers: "The server list" };
+    const PARTS = { friendPins: "The friends list", homeLayout: "The Home layout", continueLive: "Continue live", joinPop: "The Join window", activityLook: "The new look", quickCards: "Quick Play", myPlaytime: "My Playtime", yearRecap: "The yearly recap", robuxUsd: "Robux prices", searchTop: "Search", serverPick: "Server picks", servers: "The server list" };
     L.pageStatus = ({ url = "", loading = false, page = null, version = "", watch = {}, online = true, me = true, background = true, full = false, now = Date.now() }) => {
         const HELP = [[/loading|working/, "Refresh the page and check if it helps"], [/Older version/, "Refresh the page to get the new one"], [/internet/, "Check your Wi-Fi or cable"], [/signed in/, "Sign in on roblox.com"], [/slow down/, "Wait a few minutes, it goes on by itself"], [/full/, "Lower \"Delete stats after\" in Settings"], [/./, "Wait a few minutes, Roblox may be having problems"]];
         const bad = text => ({ text, look: "warn", help: HELP.find(h => h[0].test(text))[1] }); // the bar says what's wrong, its i has one short tip
@@ -672,7 +672,7 @@
     // ---------- Keeping your data safe ----------
     // The part of the saved data that's really yours: settings and your order for every account. Not the lists and
     // counters that Roblarx can load again by itself.
-    L.yourData = all => Object.fromEntries(Object.entries(all || {}).filter(([k]) => k === "settings" || k === "dataVersion" || k.startsWith("order:") || k.startsWith("layout:") || k.startsWith("personal:") || k.startsWith("playView:") || k.startsWith("serverSort:")));
+    L.yourData = all => Object.fromEntries(Object.entries(all || {}).filter(([k]) => k === "settings" || k === "dataVersion" || k.startsWith("order:") || k.startsWith("layout:") || k.startsWith("personal:") || k.startsWith("year:") || k.startsWith("yearSmall:") || k.startsWith("yearMute:") || k.startsWith("yearHead:") || k.startsWith("playView:") || k.startsWith("serverSort:")));
     // Bring the second copy back only when the main data is completely gone (never over anything that's still there).
     L.shouldRestore = (all, copy) => Object.keys(L.yourData(all)).length === 0 && !!copy && copy.app === "Roblarx" && !!copy.data
         && typeof copy.data === "object" && Object.keys(L.yourData(copy.data)).length > 0;
@@ -683,6 +683,9 @@
         if (L.shouldRestore(all, copy)) return L.yourData(copy.data);
         return Object.fromEntries(Object.entries(copy.data).filter(([key,value]) =>
             !Object.hasOwn(all,key) && (/^personal:\d+$/.test(key) && value?.games && typeof value.games === "object" ||
+                /^year:\d+:\d{4}$/.test(key) && value?.d && typeof value.d === "object" ||
+                /^yearHead:\d+:\d{4}$/.test(key) && /^data:image\//.test(value?.img || "") ||
+                /^year(?:Small|Mute):\d+$/.test(key) && Number.isInteger(value) ||
                 (/^serverSort:(?:guest|\d+)$/.test(key) && ["players","open","ping","recommended"].includes(value)) ||
                 /^playView:\d+$/.test(key) && ["month","all","recent"].includes(value))));
     };

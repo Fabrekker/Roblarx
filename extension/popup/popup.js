@@ -222,7 +222,25 @@
     }
 
     async function toolPage(t) {
-        return [subTop(t.label, t.toggle ? toggle(t.group, t.toggle, t.label) : null, t.id === "activity" ? t.info : null), (t.settings || []).some(s => !s.own) ? card(...t.settings.filter(s => !s.own).map(s => settingRow(t.group, s))) : null, ...(t.extra === "order" ? await orderPart() : t.extra === "alertPeople" ? await alertPeoplePart() : t.extra === "activity" ? await activityPart() : t.extra === "notes" ? await notesPart() : [])];
+        return [subTop(t.label, t.toggle ? toggle(t.group, t.toggle, t.label) : null, t.id === "activity" ? t.info : null), (t.settings || []).some(s => !s.own) ? card(...t.settings.filter(s => !s.own).map(s => settingRow(t.group, s))) : null, ...(t.extra === "order" ? await orderPart() : t.extra === "alertPeople" ? await alertPeoplePart() : t.extra === "activity" ? await activityPart() : t.extra === "notes" ? await notesPart() : t.extra === "recap" ? await recapPart() : [])];
+    }
+
+    // Recap Moments: every yearly recap so far. Watch plays it on the Roblox tab you're on, else on a new Home
+    async function recapPart() {
+        const Y = globalThis.RoblarxYear, me = await store.get("me"), id = me && me.id, all = await chrome.storage.local.get(null), list = id ? Y.moments(all, id, Date.now()) : [];
+        const clean = n => String(n || "").replace(/[\[(【{][^\])】}]*[\])】}]/g, " ").replace(/\s+/g, " ").trim() || "Roblox game";
+        const watch = async year => {
+            const [t] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+            const here = t && /^https:\/\/www\.roblox\.com\//.test(t.url || "") && await Promise.race([chrome.tabs.sendMessage(t.id, { type: "recap", year }).catch(() => null), new Promise(r => setTimeout(r, 1500, null))]);
+            if (!here || !here.open) await chrome.tabs.create({ url: "https://www.roblox.com/home#roblarx-recap-" + year });
+            window.close();
+        };
+        const about = card(el("p", { class: "say", text: "At the end of every year, a recap shows up on your Roblox Home: the games you played the most, your hours, your biggest month, longest session and more. Every year stays here, so you can watch it again." }));
+        if (!list.length) return [about, card(el("p", { class: "say", text: Y.showing(Date.now()) ? "Nothing here yet. Your recap shows up on Home once you've played for an hour." : `Nothing here yet. Your first recap comes on December 10, ${new Date().getFullYear()}.` }))];
+        return [about, card(...list.map(d => {
+            const num = el("span", { class: "moment-year", role: "img", "aria-label": String(d.year) }); num.innerHTML = globalThis.RoblarxYearArt.year(String(d.year)); // our own drawing, only numbers go in
+            return el("div", { class: "set moment" }, num, el("span", { class: "moment-what" }, el("b", { text: `${Math.floor(d.total / 3600).toLocaleString("en-US")}h played` }), el("small", { text: clean(d.names[d.games[0].id]) })), el("button", { class: "btn main", type: "button", text: "Watch", "aria-label": `Watch your ${d.year} recap`, onclick: () => watch(d.year) }));
+        }))];
     }
 
     // Patch notes: core/patch-notes.json, the same list the launcher shows. Newest first, the last 4

@@ -3,7 +3,7 @@
 //    number changed and reloads the extension. Reloading keeps all saved data; only removing the extension clears it.
 // 2. Play times: every 2 minutes it refreshes who's playing what (every minute for the people picked for notifications), so play time is right and statuses are already there
 //    when you open Roblox. Lookups only, about 1 small request per 50 connections each time.
-importScripts("core/logic.js", "core/schema.js", "core/net.js", "core/playtime.js");
+importScripts("core/logic.js", "core/schema.js", "core/net.js", "core/playtime.js", "core/year.js");
 const L = globalThis.RoblarxLogic, Net = globalThis.RoblarxNet;
 const UPDATE = "roblarx-update-check", WATCH = "roblarx-watch";
 const get = async k => (await chrome.storage.local.get(k))[k];
@@ -426,6 +426,12 @@ chrome.runtime.onMessage.addListener((m, from, answer) => {
     })().catch(() => answer({ roblox: null }));
     return true;
 });
+// The yearly recap's music and sound effects, only for our own page part (the page itself can't reach the files)
+chrome.runtime.onMessage.addListener((m, from, answer) => {
+    if (from.id !== chrome.runtime.id || m?.type !== "recapSound") return;
+    fetch(chrome.runtime.getURL("sounds/recap.json")).then(r => r.json()).then(answer, () => answer(null)); // .ogg files as text: launchers refuse an update with file kinds they don't know
+    return true;
+});
 // A Roblox page just opened or was refreshed: is a newer Roblarx in the folder? Then switch over now (the page reloads once)
 chrome.runtime.onMessage.addListener((m, from, answer) => {
     if (from.id !== chrome.runtime.id || !m || m.type !== "update?") return;
@@ -456,6 +462,19 @@ chrome.runtime.onMessage.addListener((m, from) => {
 
 // Serialize observations from the worker and Home so two tabs cannot count the same interval twice.
 let personalQueue = Promise.resolve();
+// The yearly recap's record: once a minute, and right away when a game starts or ends
+let yearAt=0,yearPlace;
+async function yearUpdate(id,state,now){
+    const Y=RoblarxYear,spot=id+":"+(state.place||"");
+    if(!now&&spot===yearPlace&&Date.now()-yearAt<60000)return;
+    yearAt=Date.now();yearPlace=spot;
+    try{
+        for(const y of Y.yearsIn(state)){
+            const k=Y.keyOf(id,y),saved=await get(k),next=Y.take(saved,state,y,saved?null:await get(Y.keyOf(id,y-1)));
+            if(JSON.stringify(next)!==JSON.stringify(saved))await chrome.storage.local.set({[k]:next});
+        }
+    }catch(e){console.debug("[Roblarx] the year wasn't written this time",e)}
+}
 function personalUpdate(id,p,baseline,when){
     const seen=Date.now(), key="personal:"+id;
     const write=async()=>{
@@ -468,6 +487,7 @@ function personalUpdate(id,p,baseline,when){
         }
         if(p!==undefined)state=RoblarxPlaytime.sample(state,p,RoblarxPlaytime.moment(state,when,seen));
         await chrome.storage.local.set({[key]:state});
+        await yearUpdate(id,state);
     };
     personalQueue=personalQueue.catch(()=>{}).then(write);
     return personalQueue;
@@ -503,7 +523,7 @@ async function ownGames(id,rows){
     const known=rows.map(r=>({place:r.root||roots[r.k]?.[0]||"",name:r.name||roots[r.k]?.[1]||"",from:r.from,to:r.to,live:r.live===true}));
     personalQueue=personalQueue.catch(()=>{}).then(async()=>{
         const key="personal:"+id,state=await get(key)||{},next=RoblarxPlaytime.fill(state,known.filter(r=>r.place),Date.now());
-        if(next!==state)await chrome.storage.local.set({[key]:next});
+        if(next!==state){await chrome.storage.local.set({[key]:next});await yearUpdate(id,next,true)}
         if(known.every(r=>r.place))await chrome.storage.local.set({["gamesTaken:"+id]:Date.now()});
     });
     return personalQueue;

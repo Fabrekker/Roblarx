@@ -50,6 +50,8 @@
             { id: "playHome", tab: "home", label: "My Playtime", hint: "Your playtime on Home / Off = hidden, it still counts", group: "general", toggle: "playtimeHome", default: true },
             { id: "playWhen", tab: "home", label: "My Playtime: Date and Time", hint: "When you last played, under each game", group: "general", toggle: "playtimeWhen", default: true },
             { id: "playTotal", tab: "home", label: "My Playtime: All-Time Totals", hint: "Recently Played shows your total time in each game / Off = that session only", group: "general", toggle: "playtimeTotal", default: false },
+            { id: "recap", tab: "home", label: "Recap Moments", hint: "Your recap of every year: most played games and more", group: "general", extra: "recap",
+                settings: [{ key: "recapButton", type: "toggle", label: "Recap button on Home", hint: "December 10 to January 1, every year / Off = only here", default: true }] },
             {
                 id: "cards", tab: "home", label: "Live status on Connections", hint: "Who's on and what they play, updated live",
                 group: "friendPins", toggle: "liveCards", default: true,

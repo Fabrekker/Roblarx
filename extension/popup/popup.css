@@ -285,3 +285,11 @@ button.state { border: 0; font-family: inherit; white-space: nowrap; flex: none;
 .site::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .about .state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .about .state.is-warn::before { display: none; }
+
+/* Recap Moments */
+.moment { display: flex; align-items: center; gap: 12px; padding: 10px 13px; }
+.moment-year { flex: none; width: 96px; line-height: 0; }
+.moment-year svg { width: 100%; }
+.moment-what { flex: 1; min-width: 0; }
+.moment-what b, .moment-what small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.moment .btn { flex: none; }
