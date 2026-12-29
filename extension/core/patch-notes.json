@@ -1,5 +1,5 @@
 [
-    {"v":"0.11.100","app":"1.4.39","date":"2026-12-28","added":["Roblox not starting? The helper tries to force it open, same game and server"],"fixed":[]},
+    {"v":"1.11.10","app":"1.4.39","date":"2026-12-28","added":["Roblox not starting? The helper tries to force it open, same game and server"],"fixed":["Cleaner version number"]},
     {"v":"0.11.99","app":"1.4.38","date":"2026-12-27","added":["Your 2026 recap, on Home until January 1, with music","Recap Moments: play it again anytime"],"fixed":[]},
     {"v":"0.11.92","app":"1.4.38","date":"2026-12-25","added":["One-click Update","Queue for full servers, Try to Join for sub-places","Hide My Playtime, pick your log size"],"fixed":["Correct page and server counts"]},
     {"v":"0.11.83","app":"1.4.37","date":"2026-12-25","added":[],"fixed":["The left menu and its arrow move right when you click","Settings shows the version and last update in one clean row"]}
