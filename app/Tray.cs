@@ -226,6 +226,7 @@ static class Tray
             clickTo = n[0]; icon.BalloonTipTitle = n[1]; icon.BalloonTipText = (n.Length > 3 && n[3] != "" ? n[3] + "\n" : "") + "Roblarx · click to open their profile"; icon.BalloonTipIcon = WinForms.ToolTipIcon.None; icon.Visible = true; shownFor = DateTime.Now.AddSeconds(8); icon.ShowBalloonTip(6000);
         })), () => stop.WaitOne(0))) { IsBackground = true };
         worker.Start();
+        new Thread(() => Starter.Run(() => stop.WaitOne(0))) { IsBackground = true }.Start(); // Roblox not starting: noticed and forced
         var tick = new WinForms.Timer { Interval = 1000 };
         tick.Tick += (o, e) =>
         {

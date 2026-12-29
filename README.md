@@ -1,7 +1,7 @@
 <p align="center"><img src="extension/icons/icon128.png" width="96" alt="Roblarx"></p>
 <h1 align="center">Roblarx</h1>
 <p align="center"><b>The Roblox website, but better.</b><br>Your colors, your layout, QOL, your choice.</p>
-<p align="center">Browser extension · Windows only · Version 0.11.99 · <a href="#-get-it">Get it</a></p>
+<p align="center">Browser extension · Windows only · Version 0.11.100 · <a href="#-get-it">Get it</a></p>
 
 ## 🎨 Make it yours
 - **8 themes**, or build your own. They color the whole site.
@@ -24,6 +24,7 @@ Not feeling a feature? Everything has an off switch.
 
 ## 🌙 The helper (totally optional)
 A tiny Windows program that keeps notifications going while your browser is **closed**. It uses hardly any memory.
+It also notices when Roblox won't start because an old one is still closing in the background, and tries to force it open for you. A Roblox you're playing in is never closed.
 
 > [!IMPORTANT]
 > It needs your Roblox cookie, which is the key to your account. Skeptical? Fair, we would be too. Roblarx works the
