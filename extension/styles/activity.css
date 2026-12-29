@@ -123,6 +123,7 @@
 .rxplay-list a{display:block;color:inherit;text-decoration:none}
 .rxplay-list img{display:block;width:100%;height:auto;aspect-ratio:1;object-fit:cover;border-radius:10px;background:var(--rx-raised)}
 .rxplay .rxplay-list article small.rxplay-when{font-size:var(--rx-when,13px)}
+.rxplay .rxplay-list article small.rxplay-time{font-size:var(--rx-time,13px);white-space:nowrap}
 .rxplay .rxplay-list.rxplay-no-when small.rxplay-when{display:none!important}
 /* When you played: its own box as wide as the picture, the day in bold and the times under it */
 .rxplay .rxplay-list article small.rxplay-when{box-sizing:border-box;margin-top:6px;padding:5px 5px 6px;border:1px solid color-mix(in srgb,var(--rx-text) 11%,transparent);border-radius:8px;background:color-mix(in srgb,var(--rx-text) 7%,transparent);text-align:center;overflow:hidden}
@@ -354,6 +355,8 @@ html.rxsv-loading :is(#rbx-public-running-games,#rbx-public-game-server-item-con
 .rxsv .cards .grid article>div>b{font-size:15px;font-weight:600}
 .rxsv .cards .meter{height:4px;margin-top:6px;background:var(--rx-raised)}
 .rxsv .cards .metrics{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;min-height:20px}
+/* nothing to say about any server in this list: no empty strip above Join. One has an uptime: the others keep the room, so the buttons stay in line */
+.rxsv .cards:not(:has(.metrics>*)) .metrics{display:none}
 .rxsv .cards .metrics .rx-metric{display:inline-flex;align-items:center;gap:6px;text-align:left}
 .rxsv .cards .rx-rating{font-size:13px}
 .rxsv .cards .idline{align-self:stretch;text-align:left;color:var(--rx-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

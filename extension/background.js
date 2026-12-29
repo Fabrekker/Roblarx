@@ -119,6 +119,8 @@ const settled = (async () => {
     if ((await get("me")) && (s.general || {}).keepDays === undefined) await chrome.storage.local.set({ settings: { ...s, general: { ...s.general, keepDays: 7 } } });
     await chrome.storage.local.set({ defaultsKept: 1 });
 })().catch(() => { });
+// My Playtime waits while RoPro shows its own. Whoever had Roblarx before that keeps both, like they had it (once, apart from the settings so it can't touch those)
+(async () => { if (!(await get("besideKept"))) await chrome.storage.local.set({ besideKept: 1, ...((await get("me")) ? { playBeside: true } : {}) }); })().catch(() => { });
 const logMax = async () => L.logMax((((await get("settings")) || {}).general || {}).logShare); // "Log size"
 async function keepDays() { await settled; const k = Number((((await get("settings")) || {}).general || {}).keepDays ?? 3); return k > 0 ? k : 0; }
 const logOn = async () => (((await get("settings")) || {}).general || {}).activityLog !== false; // "Activity log" off: nothing is written down, and the log isn't even loaded
@@ -551,6 +553,33 @@ chrome.runtime.onMessage.addListener((m,from,answer)=>{
             if(!Object.entries(expected).every(([key,g])=>stored?.games?.[key]?.hours>=g.hours))throw Error();
             answer({count:Object.keys(expected).length});
         })().catch(()=>answer({count:0}));
+        return true;
+    }
+    // RoPro Transfer: only with its switch on, only for the account that's signed in, and never at the same moment as the timer
+    // "Uninstall RoPro?" > Yes: My Playtime on, and RoPro's own page in the browser opens. The person presses Remove there: Roblarx never removes
+    // anything itself and asks for no permission for it (the launcher refuses an update that wants more permissions)
+    if(m?.type==="roproLeave"&&from.id===chrome.runtime.id&&from.frameId===0){
+        (async()=>{
+            const s=await get("settings")||{},wasOff=s.general?.playtimeHome===false;
+            await chrome.storage.local.set({playBeside:true,...(wasOff?{settings:{...s,general:{...s.general,playtimeHome:true}}}:{})});
+            await chrome.tabs.create({url:"chrome://extensions/?id=adbacgifemdbhdkfppmeilbgppmhaobf"});
+            return {list:true,wasOff};
+        })().then(answer,()=>answer(null));
+        return true;
+    }
+    if(["playtimeTransfer","playtimeTransferUndo"].includes(m?.type)&&from.id===chrome.runtime.id&&from.frameId===0){
+        const work=async()=>{
+            const id=String((await get("me"))?.id),to=m.to===undefined?id:String(m.to),key="personal:"+to,back=m.type==="playtimeTransferUndo";
+            if(!/^\d+$/.test(id)||id!==m.me||!/^\d+$/.test(to)||to!==id&&!(await get(key))?.games||m.type==="playtimeTransfer"&&(!Array.isArray(m.games)||m.games.length>500))return false;
+            const state=await get(key)||{};
+            if(back&&m.wasOff===true){const s=await get("settings")||{};await chrome.storage.local.set({settings:{...s,general:{...s.general,playtimeHome:false}}})}
+            if(back){const next=RoblarxPlaytime.untransfer(state,m.undo);await chrome.storage.local.set({[key]:next});return true}
+            const done=RoblarxPlaytime.transfer(state,m.games,m.onTop===true,Date.now(),to===id?"":id);
+            if(done.count){await chrome.storage.local.set({[key]:done.state});await yearUpdate(to,done.state)}
+            return {count:done.count,undo:done.undo};
+        };
+        const turn=personalQueue.catch(()=>{}).then(work);personalQueue=turn.catch(()=>{});
+        turn.then(answer,()=>answer(false));
         return true;
     }
     if(m?.type!=="playtimeInit"||from.id!==chrome.runtime.id||from.frameId!==0||!/^\d+$/.test(m.me))return;

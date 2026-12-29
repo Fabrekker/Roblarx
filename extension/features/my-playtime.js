@@ -175,6 +175,7 @@
    if(blank.hidden!==off)blank.hidden=off;if(off)return;
    const text=line(last);if(blank.lastChild.textContent!==text){blank.lastChild.textContent=text;blank.title=blanks.map(line).join("\n")}
   }
+  R.roproTransfer.arrive();
   section.append(el("div",{class:"rxplay-bar"},el("strong",{text:"My Playtime"}),tabs),blank,nav);
   let host,off=false;
   function mount(){
@@ -233,7 +234,7 @@
    if(!activeLabel)return;
    const {id,total,node}=activeLabel;
    const now=Date.now(),text=format(total+P.elapsed(state,id,back&&now-back<SURE?back:now));
-   if(node.data!==text)node.data=text;
+   if(node.data!==text){const longer=node.data.length!==text.length;node.data=text;if(longer)fit()}
   }
   function clock(){
    const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");
@@ -270,8 +271,11 @@
    if(!need.length){show();ahead();return Promise.resolve()}
    return Promise.race([load(need).catch(()=>{}),new Promise(r=>setTimeout(r,2500))]).then(()=>{show();ahead()}); // until then the games from before stay
   }
-  // The times stay on one line: on narrow tiles all of them get smaller together, just enough to fit
+  // The times stay on one line, in every view: on narrow tiles all of them get smaller together, just enough to fit. So the tiles are always even
   function fit(){
+   list.style.removeProperty("--rx-time");
+   const wide=Math.max(0,...[...list.querySelectorAll(".rxplay-time")].map(t=>{const room=t.clientWidth-21;return room>0?(t.scrollWidth-21)/room:0}));
+   if(wide>1)list.style.setProperty("--rx-time",Math.max(9,Math.floor(130/wide*.985)/10)+"px");
    list.style.removeProperty("--rx-when");
    const over=Math.max(0,...[...list.querySelectorAll(".rxplay-when")].map(w=>{const s=getComputedStyle(w),room=w.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight);return room>0?Math.max(...[...w.children].map(c=>c.scrollWidth))/room:0}));
    if(over>1)list.style.setProperty("--rx-when",Math.max(9,Math.floor(130/over*.985)/10)+"px");
@@ -286,8 +290,8 @@
     const pic=pics.get(g.id)||el("span",{class:"rxplay-noart","aria-hidden":"true",text:(g.name.match(/[\p{L}\p{N}]/u)||["?"])[0].toUpperCase()});
     const label=document.createTextNode(format(timeOf(g)+P.elapsed(state,g.id,now)));
     if(state.place===g.id)activeLabel={id:g.id,total:timeOf(g),node:label};
-    const when=g.last?whenOf(g):null,day=el("span",{text:when?.day||""}),time=el("span",{text:when?.time||""});if(when)whens.push({g,day,time});
-    const last=when?el("small",{class:"rxplay-when",title:"Last played"},view==="recent"?null:el("em",{text:"Last Played"}),day,time):null;
+    const when=g.last?whenOf(g):{day:"No Date Yet",time:"Play to add it"},day=el("span",{text:when.day}),time=el("span",{text:when.time});if(g.last)whens.push({g,day,time});
+    const last=el("small",{class:"rxplay-when",title:g.last?"Last played":"These hours came without a date"},view==="recent"?null:el("em",{text:"Last Played"}),day,time);
     return el("article",{},el("a",{href:url,title:g.name},pic,el("b",{text:g.name})),el("small",{class:"rxplay-time",title:one?"This session":view==="month"?"Last 30 days":"All time"},clock(),label),last,R.quickControls(g.id,g.name));
    }));
    if(!games.length)list.append(el("div",{class:"rxplay-empty"},clock(),el("strong",{text:"No sessions yet"}),el("small",{text:"Your games will appear here as you play."})));
@@ -299,33 +303,58 @@
    await chrome.runtime.sendMessage({type:"playtimeInit",me:String(me.id)}).catch(()=>{});
    if(stopped)return;
    const prefs="playView:"+me.id;
-   const saved=await chrome.storage.local.get([k,prefs,"playIcons","playBlanks:"+me.id]);if(stopped)return;
+   const saved=await chrome.storage.local.get([k,prefs,"playIcons","playBlanks:"+me.id,"roproHome","playBeside"]);if(stopped)return;beside=saved.playBeside===true;
+   state=saved[k]||{};ready=true;if(!beside){hold=saved.roproHome===true;look();if(hold)wait();showWhen(general)}
    for(const [id,url] of Object.entries(saved.playIcons||{}))images.set(id,url);
-   state=saved[k]||{};viewKey=prefs;key=k;blanks=saved["playBlanks:"+me.id]||[];showBlank();
+   viewKey=prefs;key=k;blanks=saved["playBlanks:"+me.id]||[];showBlank();
    view=Object.hasOwn(labels,saved[prefs])?saved[prefs]:"recent";
    await draw();if(stopped)return;mount();tick();heartbeat=setInterval(tick,1000);document.addEventListener("visibilitychange",seen);window.addEventListener("blur",left);window.addEventListener("focus",returned);
   }
   // "My Playtime: Date and Time" in the Home tab: off = only the game and how long
-  function showWhen(general){
+  // RoPro's own playtime on this Home. Ours is there right aside, like always. It only backs off when RoPro's list has hours that aren't in Roblarx yet,
+  // and more of them. That's remembered, so on the next visit ours doesn't come and go: then it waits for RoPro's, or for the page to be done without it.
+  // playBeside = always both: who had Roblarx before this, and after "Uninstall RoPro?" > Yes
+  let general=R.settings.of("general"),beside=false,ready=false,hold=false,aside=false,theirs=null,holding=0,done=0,boxed=null;
+  const T=R.roproTransfer, mine=()=>Object.values(state.games||{}).some(g=>g.hours>0||g.ms>0), more=()=>!!theirs&&P.behind(state,theirs.rows,theirs.days,Date.now());
+  const know=v=>R.store.set("roproHome",v);
+  function wait(){
+   clearTimeout(holding);if(!hold||stopped)return;const now=performance.now();if(document.readyState==="complete"&&!done)done=now;
+   if(done&&now-done>=(T.signs()?60000:3000)){hold=false;know(false);return showWhen(general)}
+   holding=setTimeout(wait,250);
+  }
+  function look(){
+   if(stopped||!ready||beside||document.querySelector(".rxmv"))return; // while it scans, its list changes by itself
+   const now=T.state();
+   if(now==="games"){if(!theirs){const rows=T.read();if(!rows.length)return;theirs={rows,days:T.days()};hold=false;aside=more();know(aside);return showWhen(general)}} // once a visit: another period picked in RoPro's list changes nothing
+   else if(now==="empty"&&!theirs){if(hold){hold=false;know(false);return showWhen(general)}}
+   else if(!now&&theirs){theirs=null;aside=false;know(false);return showWhen(general)}
+   if(T.nothing()!==!!boxed)showWhen(general);
+  }
+  const caught=()=>{if(aside&&!more()){aside=false;know(false)}}; // transferred, or played past it
+  function cover(on){if(on&&!boxed)boxed=T.box();if(boxed)boxed.classList.toggle("rxmv-under",on);if(!on)boxed=null} // RoPro's empty box is only hidden, it stays as it is
+  function showWhen(settings){
+   general=settings;
    // "My Playtime" off = the section leaves Home at once. The time still counts, so nothing is missing when it's back
-   const gone=general?.playtimeHome===false;if(gone!==off){off=gone;if(off){section.remove();host?.classList.remove("rxplay-head")}else mount()}
+   const gone=general?.playtimeHome===false||!beside&&(hold||aside);
+   cover(ready&&!beside&&!gone&&!theirs&&T.nothing()&&mine());if(gone!==off){off=gone;if(off){section.remove();host?.classList.remove("rxplay-head")}else mount()}
    const plain=general?.playtimeWhen===false;whenOn=!plain;showBlank();if(list.classList.contains("rxplay-no-when")!==plain){list.classList.toggle("rxplay-no-when",plain);fit()}
    if(totals!==(general?.playtimeTotal===true)){totals=!totals;if(key&&view==="recent")draw()} // "My Playtime: All-Time Totals"
   }
   showWhen(R.settings.of("general"));
   function changed(c,area){
    if(area==="local"&&c.settings)showWhen(c.settings.newValue?.general);
+   if(area==="local"&&c.playBeside){beside=c.playBeside.newValue===true;if(!beside)look();showWhen(general)}
    if(area!=="local"||!key)return;
    if(c.me&&String(c.me.newValue?.id)!==key.slice(9)){section.remove();key=null;return}
-   if(c[key])state=c[key].newValue||{};
+   if(c[key]){state=c[key].newValue||{};caught();showWhen(general)}
    const b=c["playBlanks:"+key.slice(9)];if(b){blanks=b.newValue||[];showBlank()}
    if(c[viewKey]&&Object.hasOwn(labels,c[viewKey].newValue))view=c[viewKey].newValue;
    if(c[key]||c[viewKey])draw();
   }
-  const obs=new MutationObserver(()=>{if(!off&&(!section.isConnected||!host?.querySelector("h1"))&&!timer)timer=setTimeout(()=>{timer=null;mount()},200)});
+  const obs=new MutationObserver(()=>{look();if(!off&&(!section.isConnected||!host?.querySelector("h1"))&&!timer)timer=setTimeout(()=>{timer=null;mount()},200)});
   window.addEventListener("resize",mount);obs.observe(document.body,{childList:true,subtree:true});
   chrome.storage.onChanged.addListener(changed);init().catch(()=>{});
-  return ()=>{stopped=true;sized.disconnect();clearInterval(heartbeat);document.removeEventListener("visibilitychange",seen);window.removeEventListener("blur",left);window.removeEventListener("focus",returned);window.removeEventListener("resize",mount);host?.classList.remove("rxplay-head");obs.disconnect();clearTimeout(timer);chrome.storage.onChanged.removeListener?.(changed);section.remove()};
+  return ()=>{stopped=true;clearTimeout(holding);cover(false);sized.disconnect();clearInterval(heartbeat);document.removeEventListener("visibilitychange",seen);window.removeEventListener("blur",left);window.removeEventListener("focus",returned);window.removeEventListener("resize",mount);host?.classList.remove("rxplay-head");obs.disconnect();clearTimeout(timer);chrome.storage.onChanged.removeListener?.(changed);R.roproTransfer.bye();section.remove()};
  }
  R.feature({id:"myPlaytime",matches:()=>/^\/(home)?\/?$/i.test(location.pathname),start});
 })();

@@ -220,7 +220,7 @@
     document.addEventListener("pointerdown", elsewhere, true); document.addEventListener("keydown", esc, true); addEventListener("resize", put); addEventListener("scroll", put, true);
     document.addEventListener("roblarx:bye", () => { shut(); document.removeEventListener("pointerdown", elsewhere, true); document.removeEventListener("keydown", esc, true); removeEventListener("resize", put); removeEventListener("scroll", put, true); }, { once: true });
     // Is this one of our own pieces on the page? (Roblox's own boxes can carry a roblarx- class too, so these are named one by one)
-    const OURS = ".rx-friend-menu, .roblarx-row, .roblarx-panel, .roblarx-gamecard, .roblarx-toast, .roblarx-alerts, .roblarx-joinpop, .roblarx-sectools, .roblarx-layoutbar, .roblarx-layouttop, .roblarx-layoutbtn, .roblarx-dropline, .roblarx-cardpin, .roblarx-cardring";
+    const OURS = ".rxmv, .rxmv-done, .rx-friend-menu, .roblarx-row, .roblarx-panel, .roblarx-gamecard, .roblarx-toast, .roblarx-alerts, .roblarx-joinpop, .roblarx-sectools, .roblarx-layoutbar, .roblarx-layouttop, .roblarx-layoutbtn, .roblarx-dropline, .roblarx-cardpin, .roblarx-cardring";
     R.isOurs = n => !!(n && n.closest && n.closest(OURS));
     R.waitFor = (find, timeoutMs = 20_000) => new Promise(resolve => {
         const hit = find();

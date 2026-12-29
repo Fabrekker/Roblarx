@@ -293,3 +293,10 @@ button.state { border: 0; font-family: inherit; white-space: nowrap; flex: none;
 .moment-what { flex: 1; min-width: 0; }
 .moment-what b, .moment-what small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .moment .btn { flex: none; }
+/* My Playtime's page: the Transfer button and what it does */
+.transfer .btn { flex: none; min-width: 92px; } .transfer small { text-wrap: balance; } .transfer .when { white-space: nowrap; } .transfer .btn:disabled { opacity: .6; cursor: default; }
+.will { padding: 11px 13px 13px; } .will b { font-size: 12px; font-weight: 600; color: var(--rx-muted); }
+.steps { list-style: none; margin: 9px 0 0; padding: 0; counter-reset: n; display: grid; gap: 8px; }
+.steps li { counter-increment: n; display: flex; align-items: center; gap: 10px; }
+.steps li::before { content: counter(n); flex: none; width: 21px; height: 21px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--rx-accent) 24%, transparent); font-size: 12px; font-weight: 700; }
+.steps li.is-now::before { background: var(--rx-accent); color: var(--rx-on-accent); }

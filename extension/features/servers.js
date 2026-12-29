@@ -16,11 +16,7 @@
   pin.append(path);
   return el("div",{class:"rx-region",title:s.pageRegion?"Reported on page":"Reported server region"},pin,s.city);
  }
- function pingValue(raw){
-  if(!Number.isFinite(raw)||raw<0)return "Unavailable";
-  const ms=Math.round(raw),label=ms<60?"Low":ms<120?"Moderate":ms<200?"High":"Very High";
-  return el("span",{class:"rx-ping","data-level":label,title:"Roblox server-list ping. Your own latency may differ."},el("span",{class:"rx-rating",text:label}),el("b",{text:ms+" ms"}));
- }
+ // No ping here: Roblox's list has a number called ping, but it isn't measured from this PC and can be far off
  // Only store instance timestamps. A partial list can never prove a new instance.
  async function history(place,ids,complete,at){
   const key="rxServerHistory",all=await R.store.get(key)||{},prev=all[place]||{},seen=prev.seen||{};
@@ -44,12 +40,11 @@
   return el("span",{class:"rx-age",text:"~"+value,title:"An estimate: this server was new between two looks at the list"});
  }
  function details(s){
-  const items=[["Ping:",s.checking?"Checking...":pingValue(s.ping)]];
+  const items=[];
   if(s.age)items.push(["Uptime:",ageLabel(s.age)]);
    if(s.version)items.push(["Version:",version(s)]);
   return items;
  }
- R.pingValue=pingValue;
  // In the joining pop-up: part of it, no box of its own
  R.serverInfo=s=>el("div",{class:"roblarx-join-info rxsv"},identity(s),el("div",{class:"rx-facts"},[["Players:",el("b",{text:s.playing+" / "+s.maxPlayers})],...details(s)].map(([k,v])=>el("span",{},k+" ",v))),idLine(s.id));
  R.tickDurations=root=>root.querySelectorAll("[data-rx-start]").forEach(t=>{
@@ -61,7 +56,7 @@
   let dead=false,active=false,tab,anchor,host,original,subOpen=false,seq=0,subSeq=0,scanTimer,refreshAt=0,games=[],origin="",next="",busy=false;
   const section=R.theme.apply(el("section",{class:"rxsv roblarx-panel"}));
   const status=el("small",{role:"status",class:"status"}),grid=el("div",{class:"grid"});
-  const sort=el("select",{"aria-label":"Server sort",onchange:choose},["Most Players","Least Players","Lowest Reported Ping","Recommended"].map(option));
+  const sort=el("select",{"aria-label":"Server sort",onchange:choose},["Most Players","Least Players","Recommended"].map(option));
   const more=el("div",{class:"rx-pages",role:"navigation","aria-label":"Server pages"}),refresh=btn("↻ Refresh",()=>load(false),"refresh");
   const cards=el("div",{class:"cards"},el("div",{class:"toolbar"},el("div",{},el("b",{text:"Public Servers"}),status),el("div",{class:"controls"},sort,refresh)),more,grid);
   const search=el("input",{type:"search",placeholder:"Search Places","aria-label":"Search Places",oninput:renderPlaces});
@@ -111,7 +106,7 @@
     const list=(res?.data||[]).filter(r=>valid(r.id)).map(r=>{
      const who=new Map((r.players||[]).filter(p=>p?.id).map(p=>[String(p.id),{id:String(p.id),name:names.get(String(p.id))||p.displayName||p.name||"Friend"}]));
      for(const [id,x] of Object.entries(play))if(x&&x.v==="game"&&x.g===r.id&&names.has(id))who.set(id,{id,name:names.get(id)});
-     return {id:r.id,playing:r.playing,maxPlayers:r.maxPlayers,ping:r.ping,apiRegion:typeof r.serverRegion==="string"?r.serverRegion.trim():"",running:positive(r.placeVersion),published:positive(r.latestPlaceVersion),game:document.querySelector("h1")?.textContent.trim()||"Roblox",who:L.reallyIn(mineFirst([...who.values()]),now,r.id),tokens:(()=>{const own=new Set((r.players||[]).map(p=>p?.playerToken).filter(Boolean));return (r.playerTokens||[]).filter(t=>typeof t==="string"&&t&&!own.has(t)).slice(0,20)})()};
+     return {id:r.id,playing:r.playing,maxPlayers:r.maxPlayers,apiRegion:typeof r.serverRegion==="string"?r.serverRegion.trim():"",running:positive(r.placeVersion),published:positive(r.latestPlaceVersion),game:document.querySelector("h1")?.textContent.trim()||"Roblox",who:L.reallyIn(mineFirst([...who.values()]),now,r.id),tokens:(()=>{const own=new Set((r.players||[]).map(p=>p?.playerToken).filter(Boolean));return (r.playerTokens||[]).filter(t=>typeof t==="string"&&t&&!own.has(t)).slice(0,20)})()};
     }).filter(s=>s.who.length);
     const others=await elsewhere(res,play,people,new Set(list.flatMap(s=>s.who).map(w=>w.id)),mineFirst,now);if(dead)return;
     const need=[...new Set([...list,...others].flatMap(s=>s.who).map(w=>w.id).filter(id=>!heads[id]))].slice(0,50);
@@ -358,7 +353,7 @@
    for(const o of ["Asc","Desc"]){const e=all?.[place]?.e?.[o];if(!ends[o]&&e?.at<=Date.now()&&Array.isArray(e.rows))ends[o]=e}}).catch(()=>{});
   let marksTimer=0;const keepMarks=()=>{if(!marksTimer)marksTimer=setTimeout(async()=>{marksTimer=0;const all=(await R.store.get("serverMarks").catch(()=>null))||{};all[place]={at:Date.now(),m:Object.fromEntries([...marks].filter(([k])=>k>0&&k<=300)),e:ends}; // and both ends of the list, for the count: opening the page again within 10 minutes leaves that look for you
    R.store.set("serverMarks",Object.fromEntries(Object.entries(all).sort((a,b)=>b[1].at-a[1].at).slice(0,20))).catch(()=>{})},400)};
-  const pages=[],size=10,keys=["players","open","ping","recommended"];
+  const pages=[],size=10,keys=["players","open","recommended"];
   // Roblox lists 100 servers at a time and allows 3 lookups a minute. So the total comes from both ends of the list (the fullest and the
   // emptiest hundred) and how many are playing: exact when the two ends meet, else worked out (L.serverTotal)
   let players=0,playersAt=0,universe=0,gen=0;const ends={};
@@ -469,9 +464,8 @@
    if(fresh){pages.length=0;got.clear();ended=lastCount=0;rows.clear();failedImages.clear();page=0}
    if(mode==="players")data.sort((a,b)=>b.playing-a.playing);
    if(mode==="open")data.sort((a,b)=>(b.maxPlayers-b.playing)-(a.maxPlayers-a.playing));
-   if(mode==="ping")data.sort((a,b)=>(a.ping??Infinity)-(b.ping??Infinity));
    for(const r of data){
-    r.row={id:r.id,playing:r.playing,maxPlayers:r.maxPlayers,ping:r.ping,age:ages.get(r.id),
+    r.row={id:r.id,playing:r.playing,maxPlayers:r.maxPlayers,age:ages.get(r.id),
      apiRegion:typeof r.serverRegion==="string"?r.serverRegion.trim():"",running:positive(r.placeVersion),published:positive(r.latestPlaceVersion),game:document.querySelector("h1")?.textContent.trim()||"Roblox"};
    }
    const mark=result.nextPageCursor&&result.nextPageCursor!==marks.get(look)?result.nextPageCursor:"";

@@ -163,7 +163,7 @@
         let control;
         if (s.type === "select") {
             control = el("select", { "aria-label": s.label }, s.options.map(o => typeof o === "object" ? el("option", { value: o.value, text: o.label }) : el("option", { value: String(o), text: `Every ${o}${s.unit === "s" ? "s" : s.unit ? ` ${s.unit}` : ""}` })));
-            control.value = String(settings[group][s.key]);
+            control.value = String(settings[group][s.key]); if (control.selectedIndex < 0) control.value = String(s.default); // a choice that is gone, like Worst Ping
             control.addEventListener("change", () => { settings[group][s.key] = typeof s.default === "number" ? Number(control.value) : control.value; save(); });
         } else if (s.type === "number") { // a number you type (e.g. days; 0 can mean "forever")
             control = el("span", { class: "numbox" }, el("input", { type: "number", min: s.min ?? 0, max: s.max ?? 9999, value: settings[group][s.key] ?? s.default, "aria-label": s.label, onchange: e => { const v = Math.max(s.min ?? 0, Math.min(s.max ?? 9999, Math.round(Number(e.target.value) || 0))); e.target.value = v; settings[group][s.key] = v; save(); const row = e.target.closest(".set"), hint = row && row.querySelector(".hint, small"); if (hint) saidSaved(hint, s.unit === "days" ? savedDays(v) : "✓ Saved"); } }), s.unit ? el("span", { text: s.unit }) : null);
@@ -201,7 +201,7 @@
         const body = el("div");
         const draw = async () => {
             const q = find.value.trim().toLowerCase();
-            const has = x => `${x.label} ${x.hint || ""}`.toLowerCase().includes(q);
+            const has = x => `${x.full || x.label} ${x.hint || ""} ${x.also || ""}`.toLowerCase().includes(q);
             body.className = q ? "found" : "";
             if (!q) {
                 const mine = S.tools.filter(t => t.tab === tab), tucked = mine.filter(t => t.status === "helper");
@@ -213,7 +213,7 @@
                 if (!find.value.trim()) body.replaceChildren(...parts);
                 return;
             }
-            const hits = S.tools.flatMap(t => [...(has(t) ? [toolRow(t, draw)] : []), ...(t.settings || []).filter(has).map(s => settingRow(t.group, s))]);
+            const hits = S.tools.flatMap(t => [...(has(t) ? [toolRow(t, draw)] : []), ...(t.settings || []).filter(has).map(s => settingRow(t.group, s.full ? { ...s, label: s.full } : s))]);
             body.replaceChildren(...(hits.length ? [card(...hits)] : [el("p", { class: "empty", text: `Nothing called "${find.value.trim()}".` })]));
         };
         find.addEventListener("input", draw);
@@ -222,9 +222,23 @@
     }
 
     async function toolPage(t) {
-        return [subTop(t.label, t.toggle ? toggle(t.group, t.toggle, t.label) : null, t.id === "activity" ? t.info : null), (t.settings || []).some(s => !s.own) ? card(...t.settings.filter(s => !s.own).map(s => settingRow(t.group, s))) : null, ...(t.extra === "order" ? await orderPart() : t.extra === "alertPeople" ? await alertPeoplePart() : t.extra === "activity" ? await activityPart() : t.extra === "notes" ? await notesPart() : t.extra === "recap" ? await recapPart() : [])];
+        return [subTop(t.label, t.toggle ? toggle(t.group, t.toggle, t.label) : null, t.id === "activity" || t.id === "playHome" ? t.info : null), (t.settings || []).some(s => !s.own) ? card(...t.settings.filter(s => !s.own).map(s => settingRow(t.group, s))) : null, ...(t.extra === "order" ? await orderPart() : t.extra === "alertPeople" ? await alertPeoplePart() : t.extra === "activity" ? await activityPart() : t.extra === "notes" ? await notesPart() : t.extra === "recap" ? await recapPart() : t.extra === "playtime" ? await playPart(t) : [])];
     }
 
+    // My Playtime's page: RoPro Transfer. One press does it all: it opens your Roblox Home, and the window there shows every step
+    async function playPart(t) {
+        const last = await store.get("roproLast"), hint = "Copies your RoPro hours into Roblarx's Playtime", ago = last && L.dayText(last.at, Date.now(), true) + ", " + L.clockText(last.at);
+        const said = last ? el("small", { role: "status" }, `Last: ${last.count === 1 ? "1 game" : last.count + " games"} / `, el("span", { class: "when", text: ago })) : el("small", { role: "status", text: hint });
+        const press = el("button", { class: "btn main", type: "button", text: "Transfer", "aria-label": "Transfer from RoPro", onclick: async () => {
+            press.disabled = true; press.textContent = "Starting"; said.textContent = "Opening your Roblox Home"; steps.firstChild.className = "is-now";
+            const [here] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+            const there = here && /^https:\/\/www\.roblox\.com\/(?:[a-z]{2}(?:-[a-z]{2,4})?\/)?home/i.test(here.url || "") && await Promise.race([chrome.tabs.sendMessage(here.id, { type: "ropro" }).catch(() => null), new Promise(r => setTimeout(r, 1500, null))]);
+            if (!there || !there.open) { await store.set("roproGo", Date.now()); await chrome.tabs.create({ url: "https://www.roblox.com/home#roblarx-ropro" }); }
+            window.close(); // the steps go on in the window on your Home
+        } });
+        const steps = el("ol", { class: "steps" }, ["Opens your Roblox Home", "Finds RoPro's playtime and reads your hours", "Shows them, so you can check", "Adds them when you press Transfer"].map(text => el("li", { text })));
+        return [el("h2", { class: "section", text: "RoPro" }), card(el("div", { class: "set transfer" }, el("span", { class: "name" }, "RoPro Transfer", said), infoButton(t.transfer), press), el("div", { class: "will" }, el("b", { text: "What happens when you press it" }), steps))];
+    }
     // Recap Moments: every yearly recap so far. Watch plays it on the Roblox tab you're on, else on a new Home
     async function recapPart() {
         const Y = globalThis.RoblarxYear, me = await store.get("me"), id = me && me.id, all = await chrome.storage.local.get(null), list = id ? Y.moments(all, id, Date.now()) : [];

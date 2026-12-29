@@ -174,7 +174,7 @@ class Win : Window
         var inside = new DockPanel(); DockPanel.SetDock(bar, Dock.Top); DockPanel.SetDock(backSlot, Dock.Top); inside.Children.Add(bar); inside.Children.Add(backSlot); inside.Children.Add(body);
         // the same look as the Roblarx popup: a rounded frame on a darker edge
         var shade = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false };
-        var frame = new Border { LayoutTransform = new ScaleTransform(Size, Size), Margin = new Thickness(14), CornerRadius = new CornerRadius(20), Background = Edge, Padding = new Thickness(7),
+        var frame = new Border { LayoutTransform = zoom, Margin = new Thickness(14), CornerRadius = new CornerRadius(20), Background = Edge, Padding = new Thickness(7),
             Child = new Border { CornerRadius = new CornerRadius(14), Background = Page, BorderBrush = Line, BorderThickness = new Thickness(1), Child = front = new Grid { Children = { inside } } } };
         PreviewKeyDown += (o, e) => { if (e.Key == Key.Escape && notesPop != null) { CloseNotes(); e.Handled = true; } };
         var whole = new Grid { Children = { shade, frame } }; Content = whole;
@@ -268,7 +268,19 @@ class Win : Window
     Border backSlot; // "← Main menu", top left, on the helper menu
     bool tallest; // the helper menu has the most rows
     const double Size = 0.88; // the whole window, scaled down evenly so it isn't big on screen
-    void Show(UIElement screen) { CloseNotes(); menu = ""; if (backSlot != null) backSlot.Child = null; Height = Math.Round((tallest ? 780 : tall ? 600 : 470) * Size); Width = Math.Round((tallest ? 880 : 600) * Size); tall = false; tallest = false; body.Children.Clear(); body.Children.Add(screen); screen.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))); }
+    void Show(UIElement screen) { CloseNotes(); menu = ""; if (backSlot != null) backSlot.Child = null; pageH = tallest ? 780 : tall ? 600 : 470; pageW = tallest ? 880 : 600; tall = false; tallest = false; body.Children.Clear(); body.Children.Add(screen); Fit(); Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.DataBind, new Action(Fit)); /* again once the page is complete, still before it's drawn */ screen.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))); }
+    // Nothing is ever cut off: a page that needs more room makes the window taller (more browsers, longer names, other fonts),
+    // and on a small screen the whole window gets a bit smaller, so the buttons at the bottom are always there
+    readonly ScaleTransform zoom = new ScaleTransform(Size, Size); double pageH = 470, pageW = 600; double? shotScreen; // shotScreen = the screen's height, pictures only
+    void Fit()
+    {
+        if (body.Children.Count == 0) return; double w = (Math.Round(pageW * Size) - 28) / Size, h = (Math.Round(pageH * Size) - 28) / Size, over = Needs(w) - h; if (over > .5) h += over + 16;
+        var area = SystemParameters.WorkArea; double z = Math.Min(Size, ((shotScreen ?? area.Height) - 28) / h); zoom.ScaleX = zoom.ScaleY = z;
+        double newH = over > .5 || z < Size ? Math.Ceiling(h * z + 28) : Math.Round(pageH * Size), newW = z < Size ? Math.Ceiling(w * z + 28) : Math.Round(pageW * Size); if (Height != newH) Height = newH; if (Width != newW) Width = newW;
+        if (IsLoaded && area.Contains(new Point(Left + 20, Top + 20)) && Top + newH > area.Bottom + 14) Top = Math.Max(area.Top, area.Bottom - newH); // it grew: still on the screen
+    }
+    // How high the frame has to be for this page: the page itself, the bar above it, "Main menu" and the edges
+    double Needs(double frameWidth) { var page = body.Children[0]; page.Measure(new Size(Math.Max(100, frameWidth - 16), double.PositiveInfinity)); backSlot.Measure(new Size(frameWidth, double.PositiveInfinity)); double need = page.DesiredSize.Height + backSlot.DesiredSize.Height + 44 + 16; page.InvalidateMeasure(); backSlot.InvalidateMeasure(); return need; }
     static void Pop(FrameworkElement e, double from, int ms, double turn)
     {
         var s = new ScaleTransform(1, 1); var r = new RotateTransform(0); e.RenderTransformOrigin = new Point(.5, .5); e.RenderTransform = new TransformGroup { Children = { s, r } };
@@ -333,31 +345,36 @@ class Win : Window
     void Add()
     {
         var browsers = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-        foreach (var b in Core.Browsers().Take(3)) { var which = b; var x = Btn("Open " + b.Key, false, () => { try { Core.OpenExtensions(which); } catch { } }); x.Margin = new Thickness(6, 0, 0, 0); browsers.Children.Add(x); }
-        Button copy = null; copy = Btn("Copy the folder", false, () => { try { Clipboard.SetText(Core.Extension); copy.Content = "Copied!"; } catch { } });
+        var found = (shotBrowsers ?? Core.Browsers()).Take(3).ToList(); bool own = found.Count > 2; if (own) browsers.HorizontalAlignment = HorizontalAlignment.Left; // three don't fit next to the text: they get their own row under it
+        foreach (var b in found) { var which = b; var x = Btn("Open " + b.Key, false, () => { try { Core.OpenExtensions(which); } catch { } }); x.Margin = own ? new Thickness(0, 9, 8, 0) : new Thickness(6, 0, 0, 0); browsers.Children.Add(x); }
+        Button copy = null; copy = Btn("Copy the folder", false, () => { try { Clipboard.SetText(Core.Extension); copy.Content = "Copied!"; } catch { } }); copy.Margin = new Thickness(10, 0, 0, 0);
+        var done = new Border { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Child = Btn("Done", true, Close) }; DockPanel.SetDock(done, Dock.Right); // next to the text, never on top of it
+        var last = new DockPanel { Margin = new Thickness(0, 13, 0, 0), Children = { done, new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { T("Then open roblox.com. From now on it updates itself.", 13, false, Quiet, new Thickness(0)), HelperLink() } } } };
         Show(new StackPanel { Margin = new Thickness(26, 0, 26, 0), Children = {
             T("One last thing", 22, true, Ink, new Thickness(0)), T("Your browser needs you to add it yourself. Only this once.", 14, false, Quiet, new Thickness(0, 2, 0, 12)),
-            Step(1, "Open your extensions page", "Or type chrome://extensions in the address bar", browsers),
+            Step(1, "Open your extensions page", "Or type chrome://extensions in the address bar", browsers, own),
             Step(2, "Turn on Developer mode", "The switch at the top right. Leave it on.", null),
             Step(3, "Click Load unpacked and pick the folder", "Paste it in the bar at the top, Enter, Select Folder", copy),
-            new Grid { Margin = new Thickness(0, 13, 0, 0), Children = { new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { T("Then open roblox.com. From now on it updates itself.", 13, false, Quiet, new Thickness(0)), HelperLink() } }, new Border { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Child = Btn("Done", true, Close) } } } } });
+            last } });
     }
     // A small, quiet line: only for people looking for it
     UIElement HelperLink()
     {
         var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run("Set up the helper")) { Foreground = C("#8fb0ff"), TextDecorations = null, Cursor = Cursors.Hand };
         link.Click += (o, e) => HelperScreen();
-        var t = new TextBlock { FontSize = 11.5, Foreground = C("#7d818b"), Margin = new Thickness(0, 3, 0, 0) };
+        var t = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Foreground = C("#7d818b"), Margin = new Thickness(0, 3, 0, 0) };
         t.Inlines.Add("Want stats with the browser closed? "); t.Inlines.Add(link); t.Inlines.Add(" (optional)");
         return t;
     }
-    static Border Step(int n, string what, string how, UIElement right)
+    List<KeyValuePair<string, string>> shotBrowsers; // pictures only
+    static Border Step(int n, string what, string how, UIElement right, bool under = false)
     {
         var d = new DockPanel { LastChildFill = true };
         var dot = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = Blue, Margin = new Thickness(0, 0, 13, 0), VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = n.ToString(), FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         DockPanel.SetDock(dot, Dock.Left); d.Children.Add(dot);
-        if (right != null) { DockPanel.SetDock(right, Dock.Right); ((FrameworkElement)right).VerticalAlignment = VerticalAlignment.Center; d.Children.Add(right); }
-        d.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { T(what, 14, true, Ink, new Thickness(0)), T(how, 12.5, false, Quiet, new Thickness(0, 1, 0, 0)) } });
+        if (right != null && !under) { DockPanel.SetDock(right, Dock.Right); ((FrameworkElement)right).VerticalAlignment = VerticalAlignment.Center; d.Children.Add(right); }
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { T(what, 14, true, Ink, new Thickness(0)), T(how, 12.5, false, Quiet, new Thickness(0, 1, 0, 0)) } }; if (right != null && under) text.Children.Add(right);
+        d.Children.Add(text);
         return Box(d, new Thickness(0, 0, 0, 8));
     }
 
@@ -805,9 +822,10 @@ class Win : Window
         ShowInTaskbar = false; WindowStartupLocation = WindowStartupLocation.Manual; Left = -5000; Top = -5000; ShowActivated = false; Show();
         Action<string, int> snap = (name, ms) => { var f = new System.Windows.Threading.DispatcherFrame(); var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) }; t.Tick += (o, e) => { t.Stop(); f.Continue = false; }; t.Start(); System.Windows.Threading.Dispatcher.PushFrame(f);
             var b = new RenderTargetBitmap((int)(Width * 1.5), (int)(Height * 1.5), 144, 144, PixelFormats.Pbgra32); b.Render((Visual)Content); var p = new PngBitmapEncoder(); p.Frames.Add(BitmapFrame.Create(b)); using (var s = File.Create(System.IO.Path.Combine(dir, name + ".png"))) p.Save(s); };
+        { var plain = snap; snap = (name, ms) => { plain(name, ms); double w = front.ActualWidth, need = Needs(w + 16) - 16; Console.WriteLine((need <= front.ActualHeight + 1.5 ? "FITS " : "CUT ") + name + " " + Math.Round(need) + " of " + Math.Round(front.ActualHeight) + ", window " + Width + "x" + Height); }; } // for the automatic check
         Welcome(); snap("1-welcome", 900);
         Show(Installing()); Reached(0); snap("2-start", 500); Reached(1); Reached(2); snap("3-halfway", 170); snap("3b-halfway", 700); Reached(3); Reached(4); snap("4-done", 900);
-        Add(); snap("5-add", 600); Manage(); snap("6-installed", 900);
+        Add(); snap("5-add", 600); Manage(); snap("6-installed", 900); foreach (var many in new[] { "Brave", "Brave|Chrome|Edge", "Chrome|Opera GX|Edge", "Opera GX|Opera|Vivaldi" }) { shotBrowsers = many.Split((char)124).Select(k => new KeyValuePair<string, string>(k, "")).ToList(); Add(); snap("5-add-" + shotBrowsers.Count + shotBrowsers.Last().Key, 600); } shotScreen = 400; Add(); snap("5-add-small-screen", 600); shotScreen = null; { var usual = FontFamily; FontFamily = new FontFamily("Verdana"); shotBrowsers = new[] { "Chrome Developer", "Opera GX Developer", "Vivaldi Snapshot" }.Select(k => new KeyValuePair<string, string>(k, "")).ToList(); Add(); snap("5-add-wide-font", 600); FontFamily = usual; } shotBrowsers = null; Manage(); snap("6-again", 300);
         shotFound = new Core.AppRelease { Version = new Version(1, 4, 0) }; Manage(); snap("6b-update-ready", 700); shotFound = null;
         foreach (var pair in new[] { Tuple.Create(shotTip, "6c-update-info"), Tuple.Create(shotExtTip, "6d-extension-info") }) { var tt = pair.Item1; var tip = new Border { Background = C("#2b2e35"), BorderBrush = Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 10, 12, 10) };
           if (tt.Parent is ToolTip) ((ToolTip)tt.Parent).Content = null; tip.Child = tt; tip.Measure(new Size(400, 1000)); tip.Arrange(new Rect(tip.DesiredSize)); tip.UpdateLayout();

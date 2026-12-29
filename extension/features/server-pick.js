@@ -1,6 +1,6 @@
 // Roblarx - Server search: Play on a game's page and our own Join on a game go to a server we picked, instead of Roblox's pick.
 // A friend is in the game: their server (unless "Ignore friends" is on). Otherwise the best one in Roblox's list for what you chose (Home > Server search),
-// and never one you were sent to before while there are others. Roblox gives 100 at a time: the ping settings and Random look at the fullest 100 and the emptiest 100. No answer: asked again, up to 12 seconds. Roblox's own join is only for when there's nothing to pick from (no open server, or still no list).
+// and never one you were sent to before while there are others. Best Ping: Roblox picks, only Roblox knows your ping to a server (the "ping" in its list is the same for everyone). Roblox gives 100 at a time: Random looks at the fullest 100 and the emptiest 100. No answer: asked again, up to 12 seconds. Roblox's own join is only for when there's nothing to pick from (no open server, or still no list).
 // Only looks up the two server lists. The join itself is Roblox's own link, the same one as Join on a server.
 (function () {
     const R = globalThis.Roblarx, L = globalThis.RoblarxLogic, el = R.el, FRESH = 60_000, SLOW = 12_000, TRIES = 5, MORE = 1200, KEEP = 60;
@@ -13,7 +13,7 @@
         const get = order => R.request(`https://games.roblox.com/v1/games/${place}/servers/Public?sortOrder=${order}&excludeFullGames=true&limit=100`, {}, true).then(r => r?.data || []);
         let rows; for (let n = 1; !rows; n++) try { rows = await get(by === "least" ? "Asc" : "Desc"); } catch (e) { if (n >= TRIES) throw e; await wait(1500); }
         const list = { at: Date.now(), rows }; lists.set(key, list);
-        if (by !== "least" && by !== "most" && rows.length >= 100) { // under 100 = that's already all of them
+        if (by === "random" && rows.length >= 100) { // under 100 = that's already all of them
             const more = get("Asc").then(low => { const have = new Set(rows.map(s => s.id)); list.rows = [...rows, ...low.filter(s => !have.has(s.id))]; }).catch(() => { });
             await Promise.race([more, wait(MORE)]); // slow or no answer: the first list is enough
         }
@@ -31,7 +31,8 @@
             const who = friend.players[0], f = me && ((await R.store.get("friends:" + me))?.list || []).find(x => String(x.id) === String(who.id));
             return { server: friend, who: f?.displayName || f?.name || who.displayName || who.name || "a friend" };
         }
-        const by = mine().serverPickBy || "ping", key = place + by; let had = lists.get(key);
+        const by = mine().serverPickBy; if (!["most", "least", "random"].includes(by)) return null; // Best Ping, also for the old Decent and Worst Ping: Roblox's own join
+        const key = place + by; let had = lists.get(key);
         if (!had || Date.now() - had.at > FRESH) {
             const old = had && had.rows.length && Date.now() - had.at < 10 * FRESH ? had : null, load = lookUp(place, by, key);
             had = await (old ? Promise.race([load, wait(3500).then(() => old)]) : load).catch(() => old); if (!had) return null; // slow: the list from a few minutes ago is still better than Roblox's pick

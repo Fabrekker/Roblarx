@@ -583,20 +583,17 @@
     };
 
     // ---------- Server search ----------
-    // rows = Roblox's server list, used = servers you were already sent to (newest first), by = "ping" | "decent" | "worst" | "most" | "least" | "random"
-    const canJoin = s => s && /^[\w-]{1,64}$/.test(s.id || "") && s.maxPlayers > 0 && s.playing >= 0 && s.playing < s.maxPlayers, pingOf = s => (Number.isFinite(s.ping) && s.ping > 0 ? s.ping : Infinity);
-    const byPing = (a, b) => (pingOf(a) === pingOf(b) ? b.playing - a.playing : pingOf(a) - pingOf(b));
-    // Ping settings and Random: a server with under 5 people only when there's no other new one
-    L.pickServer = function (rows, used = [], by = "ping") {
+    // rows = Roblox's server list, used = servers you were already sent to (newest first), by = "most" | "least" | "random"
+    const canJoin = s => s && /^[\w-]{1,64}$/.test(s.id || "") && s.maxPlayers > 0 && s.playing >= 0 && s.playing < s.maxPlayers;
+    // Random: a server with under 5 people only when there's no other new one
+    L.pickServer = function (rows, used = [], by = "most") {
         const open = (rows || []).filter(canJoin), roomy = open.filter(s => s.maxPlayers - s.playing >= 2); // one free spot is often gone by the time you're in
-        const fresh = list => list.filter(s => !used.includes(s.id)), lively = by === "most" || by === "least" ? roomy : roomy.filter(s => s.playing >= 5), pool = [fresh(lively), fresh(roomy), fresh(open), open.filter(s => s.id !== used[0]), open].find(l => l.length) || [];
+        const fresh = list => list.filter(s => !used.includes(s.id)), lively = by === "random" ? roomy.filter(s => s.playing >= 5) : roomy, pool = [fresh(lively), fresh(roomy), fresh(open), open.filter(s => s.id !== used[0]), open].find(l => l.length) || [];
         if (by === "random") return pool[Math.floor(Math.random() * pool.length)] || null;
-        const known = s => (pingOf(s) === Infinity ? 1 : 0), middle = s => Math.abs(pingOf(s) - 90); // decent = in the middle of "Moderate" (60 to 120 ms)
-        const order = { most: (a, b) => b.playing - a.playing || byPing(a, b), least: (a, b) => a.playing - b.playing || byPing(a, b), worst: (a, b) => known(a) - known(b) || pingOf(b) - pingOf(a) || 0, decent: (a, b) => known(a) - known(b) || middle(a) - middle(b) || 0 }[by] || byPing;
-        return [...pool].sort(order)[0] || null;
+        return [...pool].sort((a, b) => (by === "least" ? a.playing - b.playing : b.playing - a.playing))[0] || null;
     };
-    // The server with the most friends, then the best ping. A full one can't be joined
-    L.pickFriendServer = rows => (rows || []).filter(s => canJoin(s) && (s.players || []).some(p => p && p.id)).map(s => ({ ...s, players: s.players.filter(p => p && p.id) })).sort((a, b) => b.players.length - a.players.length || byPing(a, b))[0] || null;
+    // The server with the most friends, then the most players. A full one can't be joined
+    L.pickFriendServer = rows => (rows || []).filter(s => canJoin(s) && (s.players || []).some(p => p && p.id)).map(s => ({ ...s, players: s.players.filter(p => p && p.id) })).sort((a, b) => b.players.length - a.players.length || b.playing - a.playing)[0] || null;
     // ---------- Account safety ----------
     // The ONLY requests Roblarx can make: looking things up, the same way Roblox's own pages do. Anything that could
     // change something on the account (friend, message, trade, buy, settings...) isn't on the list, so it's refused.
@@ -672,7 +669,7 @@
     // ---------- Keeping your data safe ----------
     // The part of the saved data that's really yours: settings and your order for every account. Not the lists and
     // counters that Roblarx can load again by itself.
-    L.yourData = all => Object.fromEntries(Object.entries(all || {}).filter(([k]) => k === "settings" || k === "dataVersion" || k.startsWith("order:") || k.startsWith("layout:") || k.startsWith("personal:") || k.startsWith("year:") || k.startsWith("yearSmall:") || k.startsWith("yearMute:") || k.startsWith("yearHead:") || k.startsWith("playView:") || k.startsWith("serverSort:")));
+    L.yourData = all => Object.fromEntries(Object.entries(all || {}).filter(([k]) => k === "settings" || k === "playBeside" || k === "dataVersion" || k.startsWith("order:") || k.startsWith("layout:") || k.startsWith("personal:") || k.startsWith("year:") || k.startsWith("yearSmall:") || k.startsWith("yearMute:") || k.startsWith("yearHead:") || k.startsWith("playView:") || k.startsWith("serverSort:")));
     // Bring the second copy back only when the main data is completely gone (never over anything that's still there).
     L.shouldRestore = (all, copy) => Object.keys(L.yourData(all)).length === 0 && !!copy && copy.app === "Roblarx" && !!copy.data
         && typeof copy.data === "object" && Object.keys(L.yourData(copy.data)).length > 0;

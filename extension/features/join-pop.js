@@ -87,23 +87,21 @@
             }
             return true;
         }
-        // The server a friend is in, from Roblox's own list of friends' servers. The answer can come late or without the ping, so it's
+        // The server a friend is in, from Roblox's own list of friends' servers. The answer can come late, so it's
         // asked up to 3 times (the second time the public list helps out). tell gets { server } or { sub: in a sub-place that isn't in any list, often one only the game itself lets you into }
         async function friendServer(id, alive, tell, known) {
             const list = async (place, which) => (await R.liveLookup(which === "Friend" ? `https://games.roblox.com/v1/games/${place}/servers/Friend?limit=25` : `https://games.roblox.com/v1/games/${place}/servers/Public?sortOrder=Desc&excludeFullGames=false&limit=100`).catch(() => null))?.data || [];
-            const pinged = s => Number.isFinite(s?.ping) && s.ping >= 0; let found = null, sub = false;
+            let sub = false;
             for (let i = 0; i < 3 && alive(); i++) {
                 if (i) { await new Promise(r => setTimeout(r, EVERY)); if (!alive()) return; }
                 const p = !i && known ? known : await R.api.presence([id], true).then(r => r[String(id)], () => null); if (!alive()) return;
                 if (!p || L.presenceKind(p) !== "game") continue; // no answer, or on the way to another sub-place
                 if (!p.gameId || !p.placeId) break; // Roblox doesn't say which server
-                sub = L.inSubPlace(p); const place = Number(p.placeId), is = x => x.id === p.gameId; if (found && found.id !== p.gameId) found = null;
-                let s = (await list(place, "Friend")).find(is); if (!pinged(s) && i === 1) { const pub = (await list(place, "Public")).find(is); if (pinged(pub)) s = pub; }
-                if (!alive()) return; if (s && s.maxPlayers > 0) found = s;
-                if (pinged(found)) return tell({ server: found });
-                if (found && i < 2) tell({ server: { ...found, checking: true } });
+                sub = L.inSubPlace(p); const place = Number(p.placeId), is = x => x.id === p.gameId;
+                let s = (await list(place, "Friend")).find(is); if (!s && i === 1) s = (await list(place, "Public")).find(is);
+                if (!alive()) return; if (s && s.maxPlayers > 0) return tell({ server: s });
             }
-            if (alive()) tell(found ? { server: found } : { sub });
+            if (alive()) tell({ sub });
         }
         function close() {
             turn++; timers.forEach(clearTimeout); timers = []; clearTimeout(leaving); leaving = 0; if (!pop) return;
@@ -136,7 +134,7 @@
             const joining = (name, place) => name ? el("div", { class: "roblarx-join-who" }, "Joining ", el("b", { text: name }), place ? [" in ", el("b", { text: place })] : null) : place ? el("div", { class: "roblarx-join-who" }, "Joining ", el("b", { text: place })) : null, line = server ? null : joining(who, game);
             box("Loading Roblox Launcher", server ? "Joining Server…" : "Loading Roblox Launcher",
                 server ? el("div", { class: "roblarx-join-who", text: game }) : line,
-                server ? R.serverInfo(server) : ping ? el("div", { class: "roblarx-join-ping rxsv" }, pick ? null : "Ping:", ping) : null,
+                server ? R.serverInfo(server) : ping ? el("div", { class: "roblarx-join-ping rxsv" }, ping) : null,
                 el("div", { class: "roblarx-join-btn", role: "status" }, el("span", { class: "roblarx-join-spin" }), "Loading..."));
             if (check) { // { href, server }: a friend's server, only opened once they're really in it
                 holding = mine; const went = await stillIn(check.server, check.href).catch(() => check.server.who[0]); if (mine !== turn) return; holding = 0; // closed: called off
@@ -155,7 +153,7 @@
                     link.done = true; main = true; open("roblox://experiences/start?placeId=" + root); began = performance.now();
                 } else if (r && (r.left || r.away || r.blocked)) { const say = r.left ? goneText(who) : r.away ? `${who || "Your friend"} isn't in a game right now` : `${who || "Your friend"} is in a ${r.sub ? "sub-place" : "server"} you can't join`; link.done = true; close(); box(say, say, el("div", { class: "roblarx-join-who", text: r.away ? "Switching places? Try again in a sec." : "Roblox wasn't opened." })); timers.push(setTimeout(close, LAST)); return; }
                 else { known = r && r.p; if (known && line && known.lastLocation && known.lastLocation !== game) line.replaceWith(joining(who, known.lastLocation)); // they went somewhere else since
-                row.replaceChildren("Ping:", ping); link.done = true; open(link.href); began = performance.now(); }
+                row.replaceChildren(ping); link.done = true; open(link.href); began = performance.now(); }
             }
             away(); timers.push(setTimeout(() => { if (front()) timers.push(setTimeout(quit, SLOWEST)); else quit(); }, LONGEST));
             // Is Roblox there? Roblox's own box finds out by itself
@@ -174,7 +172,7 @@
             else if (ping && !main) {
                 let row = ping.parentElement; const put = node => { row.replaceWith(node); row = node; };
                 friendServer(friend, () => mine === turn, r => {
-                    if (r.server) put(R.serverInfo(r.server)); else put(el("div", { class: "roblarx-join-ping rxsv" }, "Ping:", el("span", {}, R.pingValue(NaN), r.sub ? " / Sub-place, might not be joinable" : null)));
+                    if (r.server) put(R.serverInfo(r.server)); else if (r.sub) put(el("div", { class: "roblarx-join-ping rxsv", text: "Sub-place, might not be joinable" })); else row.remove();
                 }, known).catch(() => { });
             }
             // Where you are now, so being in another game already doesn't count as "loaded"

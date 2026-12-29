@@ -14,6 +14,40 @@
         next.imported = true; next.importedAt = Date.now(); // the imported hours already hold everything before this
         return next;
     }
+    // Hours from another counter (RoPro): rows = { id, name, minutes }. Off = its total already holds the time Roblarx counted, on = that comes on top.
+    // It never makes a total smaller, and doing it again changes nothing. undo = the numbers from before, for untransfer
+    // alt = the hours are another account's: they come on top of this one's. What each alt already gave is kept (alts), so only new hours get added
+    function transfer(state, rows, onTop, now, alt) {
+        const alts = state.alts || {}, share = { ...(alt ? alts[alt] : null) }, given = id => Object.values(alts).reduce((n, a) => n + (a[id] || 0), 0) / 60;
+        const games = { ...state.games }, undo = { games: {}, importedAt: state.importedAt || 0 }; let count = 0;
+        for (const r of rows || []) {
+            if (!valid(r?.id) || !Number.isSafeInteger(r.minutes) || r.minutes < 1 || r.minutes > 6e6 || typeof r.name !== "string" || Object.hasOwn(undo.games, r.id)) continue;
+            const old = games[r.id], row = old || empty(r.name.slice(0,160)), others = given(r.id), hours = alt ? row.hours + (r.minutes - (share[r.id] || 0)) / 60 : (r.minutes*60000 - (onTop ? 0 : row.ms)) / HOUR + others;
+            if (!(hours > row.hours + 1e-6)) continue;
+            if (alt) share[r.id] = r.minutes;
+            undo.games[r.id] = old ? old.hours : null; games[r.id] = { ...row, hours }; count++;
+        }
+        if (!count) return { state, undo, count };
+        if (alt) { undo.alts = state.alts || null; return { state: { ...state, games, alts: { ...alts, [alt]: share } }, undo, count }; }
+        return { state: { ...state, games, ...(onTop ? {} : { importedAt: now }) }, undo, count }; // importedAt: what the helper still finds from before now is in there already
+    }
+    // Did the other counter run at the same time? month = its last 30 days. true = it has at least half of what Roblarx counted in those days,
+    // so its total holds that time already. false = it was off, so both get added up. null = nothing to go by
+    function sameTime(state, month, now) {
+        const theirs = new Map((month || []).map(g => [g.id, g.minutes * 60000])); let mine = 0, both = 0;
+        for (const g of list(state, "month", now)) { mine += g.total; both += Math.min(g.total, theirs.get(g.id) || 0); }
+        return mine < 600000 ? null : both >= mine / 2;
+    }
+    function untransfer(state, undo) {
+        const games = { ...state.games };
+        for (const [id, hours] of Object.entries(undo?.games || {})) {
+            if (!games[id] || hours !== null && !(Number.isFinite(hours) && hours >= 0)) continue;
+            if (hours === null && !games[id].ms && !games[id].last) delete games[id]; else games[id] = { ...games[id], hours: hours || 0 };
+        }
+        const next = { ...state, games }; if (undo?.alts) next.alts = undo.alts; else if (undo?.alts === null) delete next.alts;
+        if (undo?.importedAt > 0) next.importedAt = undo.importedAt; else delete next.importedAt;
+        return next;
+    }
     const LIVE_LIMIT = 15000, BREAK = 180000;
     // When the last session began, for games saved before that was written down: the time played in each hour shows it.
     // Back from the end for as long as the hours follow each other without a hole. 0 = not known
@@ -99,10 +133,18 @@
     }
     function list(state, view, now) {
         return Object.entries(state.games || {}).map(([id,g]) => {
-            const ms = view === "month" ? Object.entries(g.recent).reduce((n,[k,v])=>n+(+k*HOUR>=now-30*DAY?v:0),0) : g.hours*HOUR+g.ms;
+            const ms = view === "month" ? Object.entries(g.recent).reduce((n,[k,v])=>n+(+k*HOUR>=now-30*DAY?v:0),0) : Math.round(g.hours*HOUR)+g.ms;
             return { ...g, id, total: ms };
         }).filter(g=>view==="recent"?g.last>0:g.total>0 || (g.last && g.last>=now-30*DAY))
           .sort((a,b)=>view==="recent"?b.last-a.last:b.total-a.total || b.last-a.last);
+    }
+    // Does RoPro have hours that aren't in here yet, and more of them? rows = what its list shows [{id, minutes}], days = its period (0 = all of it)
+    function behind(state, rows, days, now) {
+        const need = new Map(rows.map(r => [String(r.id), r.minutes*60000])), all = g => Math.round((g?.hours||0)*HOUR)+(g?.ms||0), games = state.games || {};
+        const theirs = [...need.values()].reduce((n, v) => n+v, 0); // the two never count to the same minute: an hour or a tenth apart is the same
+        if (![...need].some(([id, v]) => all(games[id]) < v-Math.max(HOUR, v/10))) return false;
+        const ours = Object.entries(games).reduce((n, [id, g]) => n+Math.max(days ? Object.entries(g.recent||{}).reduce((m, [k, v]) => m+(+k*HOUR>=now-days*DAY ? v : 0), 0) : all(g), Math.min(all(g), need.get(id)||0)), 0);
+        return theirs > ours;
     }
     // Days without a record: since the last sign of life (at) until now, minus what the helper has. Only a day or longer counts.
     // What was blank before gets checked again too, so a helper that answers later still fills it
@@ -111,5 +153,5 @@
         for (const [a, z] of periods || []) open = open.flatMap(([f, t]) => z <= f || a >= t ? [[f, t]] : [[f, Math.min(a, t)], [Math.max(z, f), t]]);
         return open.filter(([f, t]) => t-f >= DAY).slice(-12);
     }
-    root.RoblarxPlaytime = { blanks, seed, sample, fill, moment, list, elapsed, session, lasted };
+    root.RoblarxPlaytime = { blanks, behind, seed, transfer, untransfer, sameTime, sample, fill, moment, list, elapsed, session, lasted };
 })(globalThis);
